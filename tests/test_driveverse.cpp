@@ -1,0 +1,136 @@
+#include "../app/src/main/cpp/driveverse_game.h"
+#include "../app/src/main/cpp/glb_asset_loader.h"
+
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <set>
+#include <string>
+#include <vector>
+
+int main() {
+    using namespace driveverse;
+
+    DriveVerseGame game;
+
+    // 1. Verify 4K Ultra Graphics Config defaults
+    assert(game.graphicsConfig().preset == GraphicsPreset::Ultra4K);
+    assert(game.graphicsConfig().textureResolution == 4096);
+    assert(game.graphicsConfig().shadowMapResolution == 4096);
+    assert(game.graphicsConfig().msaaSamples == 4);
+    assert(game.graphicsConfig().maxAnisotropy >= 16.0f);
+    assert(game.graphicsConfig().clearcoatEnabled);
+    assert(game.graphicsConfig().proceduralMicroNormals4K);
+
+    // 2. Verify all 33 active vehicles & confirm excluded cars are absent
+    assert(game.vehicleCatalog().size() == 33);
+    assert(game.vehicles().size() == 33);
+    for (const auto& spec : game.vehicleCatalog()) {
+        assert(spec.id.find("alfa") == std::string::npos);
+        assert(spec.id.find("lotus") == std::string::npos);
+        assert(spec.id.find("byd") == std::string::npos);
+        assert(spec.id.find("fortuner") == std::string::npos);
+        assert(spec.id.find("ciaz") == std::string::npos);
+    }
+
+    // 3. Verify world scale: 323+ static meshes, 34+ lights, Minecraft City, Stadium, Forest, Airport
+    assert(game.staticMeshes().size() >= 323);
+    assert(game.lights().size() >= 34);
+    std::set<std::string> zones;
+    for (const auto& m : game.staticMeshes()) zones.insert(m.zone);
+    assert(zones.count("Downtown") > 0);
+    assert(zones.count("MinecraftCity") > 0);
+    assert(zones.count("FootballStadium") > 0);
+    assert(zones.count("CathedralDistrict") > 0);
+    assert(zones.count("WavingForest4K") > 0);
+    assert(zones.count("InternationalAirport") > 0);
+    assert(zones.count("NorthBridge") > 0);
+    assert(zones.count("PetrolStation") > 0);
+
+    // 4. Verify 130,000+ 10-year stock market data points + buy/sell trading
+    assert(game.totalStockHistoryDataPoints() >= 130000);
+    double cashBefore = game.economy().cashInr;
+    assert(game.buyStock(0, 10));
+    assert(game.economy().cashInr < cashBefore);
+    assert(game.sellStock(0, 10));
+
+    // 5. Verify 2-Bone Analytical Hand-IK door opening on Tata Tiago
+    game.playerMutable().position = {17.3f, 0.0f, 11.8f};
+    assert(game.triggerNearestDoorHandIK());
+    int tiagoVehIdx = game.player().handIK.targetVehicleIndex;
+    int tiagoDoorIdx = game.player().handIK.targetDoorIndex;
+    assert(tiagoVehIdx >= 0);
+
+    InputState idleInput{};
+    for (int step = 0; step < 180; ++step) {
+        game.update(0.016f, idleInput);
+    }
+    assert(game.vehicles()[static_cast<size_t>(tiagoVehIdx)].doors[static_cast<size_t>(tiagoDoorIdx)].openAmount > 0.95f);
+
+    // 6. Verify real-life top speed limit & automatic gear-shift speed dip
+    game.playerMutable().position = game.vehicles()[0].position;
+    assert(game.enterOrExitNearestVehicle());
+    InputState fullGas{};
+    fullGas.moveForward = 1.0f;
+    bool sawShiftDip = false;
+    float maxSpeedObserved = 0.0f;
+    for (int step = 0; step < 2400; ++step) {
+        game.update(0.02f, fullGas);
+        const auto& v = game.vehicles()[0];
+        if (v.inShiftDip && v.lastShiftSpeedDropKmh > 0.1f) {
+            sawShiftDip = true;
+        }
+        if (v.speedKmh > maxSpeedObserved) maxSpeedObserved = v.speedKmh;
+    }
+    assert(sawShiftDip);
+    assert(maxSpeedObserved <= 350.01f);
+    assert(maxSpeedObserved > 320.0f);
+
+    // 7. Verify Morning Petrol Tanker auto-refill at 06:00 AM, RTO registration, Bank Loan
+    game.setTimeOfDayHours(6.05f);
+    game.update(0.016f, idleInput);
+    assert(game.petrolStation().tankerArrivedToday);
+    assert(game.registerVehicleAtRTO(0));
+    assert(game.takeBankLoan(500000.0));
+
+    // 8. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
+    std::vector<RenderBoxInstance> boxes;
+    game.buildRenderInstances(boxes);
+    assert(boxes.size() > 600);
+    int clearcoatCount = 0;
+    for (const auto& b : boxes) {
+        if (b.clearcoat > 0.5f) clearcoatCount++;
+    }
+    assert(clearcoatCount >= 33);
+
+    // 9. Verify 4K GLB 2.0 binary container parser
+    const std::string jsonStr = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"mimeType\":\"image/png\",\"name\":\"4096_albedo\"}]}";
+    std::vector<uint8_t> mockGlb;
+    auto pushU32 = [&](uint32_t v) {
+        mockGlb.push_back(static_cast<uint8_t>(v & 0xFF));
+        mockGlb.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+        mockGlb.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+        mockGlb.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+    };
+    uint32_t totalLen = 12u + 8u + static_cast<uint32_t>(jsonStr.size());
+    pushU32(0x46546C67u);  // glTF
+    pushU32(2u);
+    pushU32(totalLen);
+    pushU32(static_cast<uint32_t>(jsonStr.size()));
+    pushU32(0x4E4F534Au);  // JSON
+    mockGlb.insert(mockGlb.end(), jsonStr.begin(), jsonStr.end());
+    GlbAssetSummary summary = GlbAssetLoader::inspectBuffer("tata_tiago.glb", mockGlb.data(), mockGlb.size());
+    assert(summary.validGlb && summary.gltfVersion == 2 && summary.has4KTexturesHint);
+
+    std::cout << "ALL DRIVEVERSE 4K ULTRA C++17 TESTS PASSED!\n"
+              << "  Graphics Preset: Ultra4K (" << game.graphicsConfig().textureResolution
+              << "x" << game.graphicsConfig().textureResolution << " PBR + "
+              << game.graphicsConfig().msaaSamples << "x MSAA + "
+              << game.graphicsConfig().maxAnisotropy << "x Aniso)\n"
+              << "  Active Vehicles: " << game.vehicles().size() << "\n"
+              << "  Static 3D Meshes: " << game.staticMeshes().size() << "\n"
+              << "  4K Render Instances/Frame: " << boxes.size() << " (Clearcoat parts: " << clearcoatCount << ")\n"
+              << "  10-Year Stock Data Points: " << game.totalStockHistoryDataPoints() << "\n"
+              << "  4K GLB 2.0 Parser: Verified\n";
+    return 0;
+}

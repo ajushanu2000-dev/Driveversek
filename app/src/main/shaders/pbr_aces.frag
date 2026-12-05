@@ -1,0 +1,164 @@
+#version 450
+
+layout(location = 0) in vec3 fragWorldNormal;
+layout(location = 1) in vec3 fragWorldPos;
+
+// Strictly 128 bytes (Vulkan 1.1 Android GPU guaranteed minimum)
+layout(push_constant) uniform PushConstants {
+    mat4 mvp;
+    vec4 worldPosYaw;                 // pos.x, pos.y, pos.z, yawRad
+    vec4 albedoRoughness;             // rgb + roughness
+    vec4 metallicEmissiveWindTime;    // metallic, emissive, windStrength, elapsedTime
+    vec4 camXZSunMat;                 // camX, camZ, sunIntensity, packed(matType + clearcoat*0.5)
+} pc;
+
+layout(location = 0) out vec4 outColor;
+
+const float PI = 3.14159265359;
+
+float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float noise3D(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0,0,0));
+    float n100 = hash31(i + vec3(1,0,0));
+    float n010 = hash31(i + vec3(0,1,0));
+    float n110 = hash31(i + vec3(1,1,0));
+    float n001 = hash31(i + vec3(0,0,1));
+    float n101 = hash31(i + vec3(1,0,1));
+    float n011 = hash31(i + vec3(0,1,1));
+    float n111 = hash31(i + vec3(1,1,1));
+    return mix(
+        mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+        mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+        f.z
+    );
+}
+
+float distributionGGX(vec3 N, vec3 H, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float NdotH = max(dot(N, H), 0.0);
+    float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+    return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
+    return geometrySchlickGGX(max(dot(N, V), 0.0), roughness) *
+           geometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 acesFilmicToneMap(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+    vec3 N = normalize(fragWorldNormal);
+    vec3 camPos = vec3(pc.camXZSunMat.x, 4.5, pc.camXZSunMat.y);
+    vec3 V = normalize(camPos - fragWorldPos);
+    vec3 L = normalize(vec3(0.45, 0.80, 0.35));
+    vec3 H = normalize(L + V);
+
+    vec3 albedo = pc.albedoRoughness.rgb;
+    float roughness = clamp(pc.albedoRoughness.a, 0.05, 1.0);
+    float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 1.0);
+    float emissive = pc.metallicEmissiveWindTime.y;
+    float sunIntensity = pc.camXZSunMat.z;
+
+    float packed = pc.camXZSunMat.w;
+    int matType = int(floor(packed + 0.001));
+    float clearcoat = clamp((packed - float(matType)) * 2.0, 0.0, 1.0);
+
+    float micro = noise3D(fragWorldPos * 14.0);
+    float fine = noise3D(fragWorldPos * 42.0);
+    if (matType == 0) {
+        albedo *= mix(0.86, 1.12, micro * 0.6 + fine * 0.4);
+        roughness = clamp(roughness + (fine - 0.5) * 0.18, 0.35, 0.95);
+        N = normalize(N + vec3(micro - 0.5, 0.0, fine - 0.5) * 0.08);
+    } else if (matType == 1) {
+        vec2 winGrid = fract(vec2(fragWorldPos.x + fragWorldPos.z, fragWorldPos.y) * 0.32);
+        bool isMullion = (winGrid.x < 0.09 || winGrid.y < 0.12);
+        if (!isMullion && abs(N.y) < 0.5) {
+            albedo = mix(albedo, vec3(0.45, 0.64, 0.82), 0.55);
+            roughness = 0.09;
+            metallic = 0.65;
+        } else {
+            albedo *= 0.72;
+            roughness = 0.55;
+        }
+    } else if (matType == 2) {
+        albedo *= mix(0.96, 1.05, fine);
+        roughness = clamp(roughness * 0.75, 0.06, 0.35);
+    } else if (matType == 3) {
+        float stripe = step(0.5, fract(fragWorldPos.x * 0.12));
+        albedo *= mix(0.90, 1.08, stripe) * mix(0.88, 1.14, fine);
+        N = normalize(N + vec3(fine - 0.5, 0.0, micro - 0.5) * 0.14);
+    } else if (matType == 4) {
+        vec2 block = fract(vec2(fragWorldPos.x + fragWorldPos.z, fragWorldPos.y) * 0.65);
+        float mortar = (block.x < 0.05 || block.y < 0.06) ? 0.75 : 1.0;
+        albedo *= mortar * mix(0.90, 1.08, micro);
+        N = normalize(N + vec3(micro - 0.5, fine - 0.5, 0.0) * 0.12);
+    } else if (matType == 5) {
+        vec3 vox = floor(fragWorldPos * 2.0);
+        albedo *= mix(0.85, 1.15, hash31(vox));
+    } else if (matType == 8) {
+        float tread = sin(fragWorldPos.y * 45.0 + fragWorldPos.z * 45.0) * 0.5 + 0.5;
+        albedo *= mix(0.75, 1.10, tread);
+        roughness = 0.72;
+    }
+
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    float D = distributionGGX(N, H, roughness);
+    float G = geometrySmith(N, V, L, roughness);
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 0.001);
+    vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+    vec3 direct = (kD * albedo / PI + specular) * vec3(1.0, 0.97, 0.92) * sunIntensity * NdotL;
+
+    if (clearcoat > 0.01) {
+        float Dc = distributionGGX(N, H, 0.06);
+        float Fc = 0.04 + 0.96 * pow(clamp(1.0 - max(dot(H, V), 0.0), 0.0, 1.0), 5.0);
+        direct += vec3(Dc * Fc * clearcoat * 0.35) * sunIntensity * NdotL;
+    }
+
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 skyColor = vec3(0.42, 0.62, 0.88) * max(sunIntensity * 0.55, 0.25);
+    vec3 groundColor = vec3(0.22, 0.20, 0.18) * max(sunIntensity * 0.45, 0.20);
+    vec3 ambient = mix(groundColor, skyColor, hemi) * albedo * (1.0 - metallic * 0.4);
+    vec3 skyRefl = skyColor * fresnelSchlick(NdotV, F0) * (1.0 - roughness) * 0.55;
+
+    vec3 hdrColor = ambient + direct + skyRefl + albedo * emissive;
+
+    float dist = length(camPos - fragWorldPos);
+    float fogFactor = clamp((dist - 180.0) / 950.0, 0.0, 0.65);
+    vec3 fogColor = mix(vec3(0.12, 0.16, 0.24), vec3(0.62, 0.76, 0.92), clamp(sunIntensity * 0.5, 0.0, 1.0));
+    hdrColor = mix(hdrColor, fogColor, fogFactor);
+
+    vec3 mapped = acesFilmicToneMap(hdrColor);
+    vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
+    outColor = vec4(srgb, 1.0);
+}

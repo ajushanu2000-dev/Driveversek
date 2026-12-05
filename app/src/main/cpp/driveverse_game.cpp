@@ -1,0 +1,1390 @@
+#include "driveverse_game.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace driveverse {
+
+namespace {
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kKmhToMps = 1.0f / 3.6f;
+constexpr float kMpsToKmh = 3.6f;
+}  // namespace
+
+// ============================================================================
+// Mat4 Helpers (Vulkan clip space: Y flipped, Z in [0, 1])
+// ============================================================================
+Mat4 Mat4::perspective(float fovYRad, float aspect, float zNear, float zFar) {
+    Mat4 r{};
+    for (float& v : r.m) v = 0.0f;
+    float f = 1.0f / std::tan(fovYRad * 0.5f);
+    r.m[0] = f / std::max(aspect, 0.01f);
+    r.m[5] = -f;  // Vulkan NDC Y-down
+    r.m[10] = zFar / (zNear - zFar);
+    r.m[11] = -1.0f;
+    r.m[14] = (zFar * zNear) / (zNear - zFar);
+    return r;
+}
+
+Mat4 Mat4::lookAt(const Vec3& eye, const Vec3& center, const Vec3& up) {
+    Vec3 f = normalize(center - eye);
+    Vec3 s = normalize(cross(f, up));
+    Vec3 u = cross(s, f);
+    Mat4 r = Mat4::identity();
+    r.m[0] = s.x;  r.m[4] = s.y;  r.m[8]  = s.z;  r.m[12] = -dot(s, eye);
+    r.m[1] = u.x;  r.m[5] = u.y;  r.m[9]  = u.z;  r.m[13] = -dot(u, eye);
+    r.m[2] = -f.x; r.m[6] = -f.y; r.m[10] = -f.z; r.m[14] = dot(f, eye);
+    return r;
+}
+
+Mat4 Mat4::translateRotateScale(const Vec3& pos, float yawRad, const Vec3& scale) {
+    float c = std::cos(yawRad);
+    float s = std::sin(yawRad);
+    Mat4 r = Mat4::identity();
+    r.m[0] = c * scale.x;   r.m[4] = 0.0f;    r.m[8]  = s * scale.z;  r.m[12] = pos.x;
+    r.m[1] = 0.0f;          r.m[5] = scale.y; r.m[9]  = 0.0f;         r.m[13] = pos.y;
+    r.m[2] = -s * scale.x;  r.m[6] = 0.0f;    r.m[10] = c * scale.z;  r.m[14] = pos.z;
+    return r;
+}
+
+Mat4 Mat4::operator*(const Mat4& rhs) const {
+    Mat4 out{};
+    for (int c = 0; c < 4; ++c) {
+        for (int r = 0; r < 4; ++r) {
+            float sum = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                sum += m[k * 4 + r] * rhs.m[c * 4 + k];
+            }
+            out.m[c * 4 + r] = sum;
+        }
+    }
+    return out;
+}
+
+// ============================================================================
+// DriveVerseGame Constructor & Initialization
+// ============================================================================
+DriveVerseGame::DriveVerseGame() {
+    initializeWorld();
+}
+
+float DriveVerseGame::nextRand01() {
+    rngState_ ^= rngState_ << 13;
+    rngState_ ^= rngState_ >> 7;
+    rngState_ ^= rngState_ << 17;
+    return static_cast<float>((rngState_ & 0xFFFFFFULL)) / static_cast<float>(0x1000000ULL);
+}
+
+void DriveVerseGame::initializeWorld() {
+    catalog_.clear();
+    vehicles_.clear();
+    staticMeshes_.clear();
+    lights_.clear();
+    npcs_.clear();
+    stockMarket_.clear();
+
+    buildVehicleCatalog();
+    buildStaticCityWorld();
+    buildLights();
+    spawnVehicles();
+    spawnNPCsAndFootball();
+    buildTenYearStockMarket();
+}
+
+// ============================================================================
+// All 33 Active Vehicles with Real-Life Top Speeds & Transmission Specs
+// (Alfa Romeo 33 Stradale, Lotus Elise, BYD Song, 2015 Fortuner, 2016 Ciaz excluded)
+// ============================================================================
+void DriveVerseGame::buildVehicleCatalog() {
+    auto add = [&](const char* id, const char* name, const char* asset,
+                   VehicleCategory cat, DoorMechanism door, DriveSide side,
+                   float topKmh, int gears, float shiftCut, float accel,
+                   float redline, Vec3 dims, Vec3 col, int price,
+                   bool police = false, bool emerg = false, bool taxi = false) {
+        VehicleSpec s;
+        s.id = id;
+        s.displayName = name;
+        s.assetFile = asset;
+        s.category = cat;
+        s.doorMechanism = door;
+        s.driveSide = side;
+        s.topSpeedKmh = topKmh;
+        s.gearCount = gears;
+        s.shiftCutSeconds = shiftCut;
+        s.accelMps2 = accel;
+        s.redlineRpm = redline;
+        s.dimensions = dims;
+        s.color = col;
+        s.priceInr = price;
+        s.isPolice = police;
+        s.isEmergency = emerg;
+        s.isTaxi = taxi;
+        catalog_.push_back(s);
+    };
+
+    // Supercars & Sports (9)
+    add("lamborghini_aventador", "Lamborghini Aventador", "lamborghini_aventador.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::ScissorUpward, DriveSide::LHD,
+        350.0f, 7, 0.16f, 11.2f, 8500.0f, {2.03f, 1.14f, 4.78f}, {0.95f, 0.42f, 0.05f}, 50100000);
+    add("ferrari_f40_lbwk", "Liberty Walk Ferrari F40", "ferrari_f40_lbwk.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
+        324.0f, 5, 0.18f, 10.1f, 7750.0f, {1.98f, 1.12f, 4.43f}, {0.86f, 0.08f, 0.08f}, 160000000);
+    add("porsche_911_c4s", "Porsche 911 Carrera 4S", "porsche_911_carrera_4s.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
+        308.0f, 8, 0.16f, 9.8f, 7500.0f, {1.85f, 1.30f, 4.52f}, {0.78f, 0.80f, 0.83f}, 21000000);
+    add("audi_r8_v10_plus", "Audi R8 V10 Plus", "audi_r8_v10_plus.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
+        330.0f, 7, 0.16f, 10.6f, 8700.0f, {1.94f, 1.24f, 4.43f}, {0.10f, 0.35f, 0.82f}, 27200000);
+    add("audi_s5_cabriolet", "Audi S5 Cabriolet 2020", "audi_s5_cabriolet_2020.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
+        250.0f, 8, 0.22f, 8.2f, 6800.0f, {1.85f, 1.38f, 4.70f}, {0.15f, 0.17f, 0.22f}, 8500000);
+    add("dodge_challenger_2015", "2015 Dodge Challenger", "dodge_challenger_2015.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
+        280.0f, 8, 0.22f, 8.9f, 6400.0f, {1.92f, 1.46f, 5.02f}, {0.22f, 0.22f, 0.26f}, 6800000);
+    add("nissan_gtr_nismo", "Nissan GT-R NISMO", "nissan_gtr_nismo.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::RHD,
+        315.0f, 6, 0.16f, 10.8f, 7100.0f, {1.89f, 1.37f, 4.69f}, {0.92f, 0.92f, 0.94f}, 21200000);
+    add("nissan_skyline_r34", "Nissan Skyline GT-R R34", "nissan_skyline_r34.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::RHD,
+        250.0f, 6, 0.20f, 8.6f, 8000.0f, {1.78f, 1.36f, 4.60f}, {0.08f, 0.24f, 0.78f}, 14500000);
+    add("toyota_altezza_trd", "Toyota Altezza TRD", "toyota_altezza_trd.glb",
+        VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::RHD,
+        235.0f, 6, 0.24f, 7.6f, 7800.0f, {1.72f, 1.41f, 4.40f}, {0.88f, 0.85f, 0.15f}, 3200000);
+
+    // SUVs, MPVs & Pickups (10)
+    add("mg_hector", "MG Hector", "mg_hector.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        195.0f, 6, 0.34f, 5.8f, 6000.0f, {1.84f, 1.76f, 4.70f}, {0.58f, 0.08f, 0.12f}, 1850000);
+    add("maruti_ertiga", "Maruti Suzuki Ertiga", "suzuki_ertiga_2022.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        170.0f, 6, 0.36f, 5.2f, 6000.0f, {1.74f, 1.69f, 4.39f}, {0.82f, 0.83f, 0.86f}, 1150000);
+    add("tata_safari_2021", "Tata Safari 2021", "tata_safari_2021.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        175.0f, 6, 0.36f, 5.6f, 5000.0f, {1.89f, 1.79f, 4.66f}, {0.10f, 0.19f, 0.42f}, 2150000);
+    add("bmw_x7", "BMW X7", "bmw_x7.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        250.0f, 8, 0.24f, 7.9f, 6500.0f, {2.00f, 1.84f, 5.18f}, {0.16f, 0.18f, 0.22f}, 13000000);
+    add("mercedes_amg_g63", "Mercedes-AMG G 63", "mercedes_amg_g63.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        220.0f, 9, 0.22f, 8.4f, 6500.0f, {1.98f, 1.97f, 4.87f}, {0.12f, 0.12f, 0.14f}, 33000000);
+    add("range_rover_sport", "Range Rover Sport", "range_rover_sport.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        250.0f, 8, 0.24f, 7.8f, 6500.0f, {2.05f, 1.82f, 4.95f}, {0.72f, 0.74f, 0.77f}, 16400000);
+    add("toyota_alphard_2025", "Toyota Alphard 2025", "toyota_alphard_2025.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::SlidingRear, DriveSide::RHD,
+        180.0f, 8, 0.34f, 5.9f, 6200.0f, {1.85f, 1.95f, 5.01f}, {0.94f, 0.94f, 0.96f}, 12200000);
+    add("toyota_innova_zenix_2023", "Toyota Innova Zenix 2023", "toyota_innova_zenix_2023.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        180.0f, 6, 0.34f, 5.7f, 6000.0f, {1.85f, 1.79f, 4.76f}, {0.26f, 0.28f, 0.32f}, 2850000);
+    add("toyota_hilux_2022", "Toyota Hilux 2022", "toyota_hilux_2022.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
+        180.0f, 6, 0.38f, 5.5f, 4800.0f, {1.86f, 1.82f, 5.33f}, {0.78f, 0.12f, 0.12f}, 3790000);
+    add("toyota_tacoma_2024", "Toyota Tacoma 2024", "toyota_tacoma_2024.glb",
+        VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::LHD,
+        185.0f, 8, 0.35f, 6.2f, 6000.0f, {1.98f, 1.88f, 5.41f}, {0.20f, 0.44f, 0.56f}, 4500000);
+
+    // City Cars, Taxis, Bus, Bike & Emergency (14)
+    add("ford_mondeo_taxi", "Ford Mondeo City Taxi", "ford_mondeo_taxi.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
+        210.0f, 6, 0.34f, 6.1f, 6200.0f, {1.85f, 1.48f, 4.87f}, {0.96f, 0.78f, 0.08f}, 1600000, false, false, true);
+    add("chevrolet_malibu_taxi", "Chevrolet Malibu Taxi", "chevrolet_malibu_taxi.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
+        210.0f, 6, 0.34f, 6.0f, 6200.0f, {1.85f, 1.46f, 4.93f}, {0.95f, 0.72f, 0.05f}, 1700000, false, false, true);
+    add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "autorikshaw_indian_tuktuk.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::OpenSide, DriveSide::RHD,
+        65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.30f, 1.71f, 2.64f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
+    add("laksana_sr2_bus", "Laksana SR2 Coach Bus", "laksana_sr2_bus.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::CoachPneumatic, DriveSide::RHD,
+        110.0f, 6, 0.48f, 3.2f, 2800.0f, {2.55f, 3.70f, 12.00f}, {0.14f, 0.38f, 0.74f}, 8500000);
+    add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "kawasaki_ninja_zx10r.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::NoneMotorcycle, DriveSide::Center,
+        299.0f, 6, 0.16f, 11.5f, 14000.0f, {0.75f, 1.18f, 2.08f}, {0.18f, 0.80f, 0.18f}, 1679000);
+    add("maruti_alto_800", "Maruti Alto 800", "maruti_alto_800.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        140.0f, 5, 0.38f, 4.4f, 6000.0f, {1.49f, 1.48f, 3.44f}, {0.88f, 0.89f, 0.91f}, 450000);
+    add("tata_tiago", "Tata Tiago", "tata_tiago.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        150.0f, 5, 0.36f, 4.9f, 6000.0f, {1.68f, 1.54f, 3.77f}, {0.82f, 0.18f, 0.14f}, 680000);
+    add("maruti_swift", "Maruti Suzuki Swift", "maruti_swift.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        165.0f, 5, 0.36f, 5.4f, 6200.0f, {1.73f, 1.53f, 3.85f}, {0.85f, 0.12f, 0.16f}, 820000);
+    add("nissan_march_12sr", "Nissan March 12SR", "nissan_march_12sr.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        175.0f, 5, 0.34f, 5.7f, 6900.0f, {1.66f, 1.52f, 3.72f}, {0.75f, 0.77f, 0.80f}, 720000);
+    add("toyota_corolla_2017", "Toyota Corolla 2017", "toyota_corolla_2017.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        195.0f, 6, 0.34f, 5.9f, 6400.0f, {1.77f, 1.47f, 4.62f}, {0.90f, 0.91f, 0.93f}, 1850000);
+    add("nissan_gtr_patrol", "Nissan GT-R Patrol 2013", "nissan_gtr_patrol_2013.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        315.0f, 6, 0.16f, 10.6f, 7100.0f, {1.89f, 1.42f, 4.69f}, {0.10f, 0.14f, 0.24f}, 0, true);
+    add("lexus_lfa_patrol", "Lexus LFA Patrol", "lexus_lfa_patrol.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        325.0f, 6, 0.16f, 10.4f, 9000.0f, {1.90f, 1.24f, 4.50f}, {0.10f, 0.16f, 0.28f}, 0, true);
+    add("shelby_gt500_patrol", "Ford Shelby GT500 Patrol", "shelby_gt500_patrol.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
+        290.0f, 7, 0.18f, 9.9f, 7500.0f, {1.94f, 1.40f, 4.81f}, {0.09f, 0.13f, 0.22f}, 0, true);
+    add("city_ambulance_108", "City Ambulance 108", "city_ambulance_108.glb",
+        VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
+        145.0f, 5, 0.40f, 4.6f, 4500.0f, {2.05f, 2.55f, 5.50f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
+}
+
+// ============================================================================
+// 323+ Static 3D World Meshes:
+// 5x5 City Avenues + Road Lines, 15 Skyscrapers, 24/7 Petrol Station, Cafe,
+// RTO, Rentals, Taxi/Auto Stands, NY Blvd, 1 km North Bridge, Minecraft City,
+// Dirt Bridge + Grand Cathedral, Solid Football Stadium, South Tunnel + 4K
+// Waving Forest + 6 Cupmarked Stones, Railway Track, Airport + Boeing C-17B
+// ============================================================================
+void DriveVerseGame::buildStaticCityWorld() {
+    uint32_t nextId = 1;
+    auto push = [&](const std::string& name, const std::string& zone, MeshKind kind,
+                    Vec3 pos, Vec3 scale, Vec3 color, float rough = 0.7f,
+                    float metal = 0.05f, float wind = 0.0f, float yaw = 0.0f) {
+        StaticMesh m;
+        m.id = nextId++;
+        m.name = name;
+        m.zone = zone;
+        m.kind = kind;
+        switch (kind) {
+            case MeshKind::Road:
+            case MeshKind::Runway:
+            case MeshKind::Bridge:
+                m.materialType = MaterialType4K::Asphalt4K;
+                break;
+            case MeshKind::Building:
+            case MeshKind::Landmark:
+            case MeshKind::PetrolStation:
+            case MeshKind::StadiumWall:
+                m.materialType = MaterialType4K::GlassSkyscraper4K;
+                break;
+            case MeshKind::StadiumTurf:
+            case MeshKind::ForestGrassPatch:
+                m.materialType = MaterialType4K::TurfGrass4K;
+                break;
+            case MeshKind::Cathedral:
+            case MeshKind::CupmarkedStone:
+                m.materialType = MaterialType4K::CathedralStone4K;
+                break;
+            case MeshKind::VoxelTower:
+                m.materialType = MaterialType4K::VoxelBlock4K;
+                break;
+            case MeshKind::ForestTree:
+                m.materialType = MaterialType4K::FoliageBark4K;
+                break;
+            default:
+                m.materialType = MaterialType4K::ChromeMetal4K;
+                break;
+        }
+        m.position = pos;
+        m.scale = scale;
+        m.yawRad = yaw;
+        m.albedo = color;
+        m.roughness = rough;
+        m.metallic = metal;
+        m.windStrength = wind;
+        staticMeshes_.push_back(m);
+    };
+
+    // 1. 5x5 City Avenues (10 road strips + 60 yellow centerline dashes = 70 meshes)
+    for (int i = -2; i <= 2; ++i) {
+        float coord = static_cast<float>(i) * 80.0f;
+        push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
+             {coord, -0.05f, 0.0f}, {16.0f, 0.1f, 420.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
+        push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
+             {0.0f, -0.04f, coord}, {420.0f, 0.1f, 16.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
+        for (int seg = -3; seg <= 2; ++seg) {
+            float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
+            push("YellowLine_NS_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
+                 "Downtown", MeshKind::RoadLine,
+                 {coord, 0.02f, posAlong}, {0.35f, 0.02f, 18.0f}, {0.95f, 0.78f, 0.12f}, 0.5f);
+            push("YellowLine_EW_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
+                 "Downtown", MeshKind::RoadLine,
+                 {posAlong, 0.02f, coord}, {18.0f, 0.02f, 0.35f}, {0.95f, 0.78f, 0.12f}, 0.5f);
+        }
+    }
+
+    // 2. 15 Skyscrapers + Roof Spires (30 meshes)
+    for (int i = 0; i < 15; ++i) {
+        int gx = (i % 5) - 2;
+        int gz = (i / 5) - 1;
+        float x = static_cast<float>(gx) * 80.0f + 38.0f;
+        float z = static_cast<float>(gz) * 80.0f + 38.0f;
+        float h = 36.0f + static_cast<float>((i * 19) % 58);
+        push("Skyscraper_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
+             {x, h * 0.5f, z}, {26.0f, h, 26.0f},
+             {0.32f + 0.02f * (i % 5), 0.36f + 0.02f * (i % 4), 0.44f}, 0.35f, 0.45f);
+        push("SkyscraperSpire_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
+             {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f}, {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
+    }
+
+    // 3. 24/7 Petrol Station + 4 Pump Islands + Canopy + Office (10 meshes)
+    push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
+         {80.0f, 5.2f, 40.0f}, {22.0f, 0.8f, 14.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f);
+    push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
+         {94.0f, 2.4f, 40.0f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
+    for (int p = 0; p < 4; ++p) {
+        float px = 72.0f + static_cast<float>(p) * 5.2f;
+        push("PetrolPump_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
+             {px, 1.1f, 40.0f}, {1.2f, 2.2f, 0.9f}, {0.95f, 0.65f, 0.08f}, 0.35f, 0.3f);
+        push("PetrolPillar_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
+             {px, 2.6f, 34.0f + (p % 2) * 12.0f}, {0.6f, 5.2f, 0.6f}, {0.85f, 0.85f, 0.88f}, 0.4f);
+    }
+
+    // 4. City Landmarks: Cafe, RTO Office, Rentals, Taxi Stand, Auto Stand, NY Blvd (12 meshes)
+    push("DriveVerse_Cafe", "Downtown", MeshKind::Landmark,
+         {-42.0f, 3.0f, 38.0f}, {16.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f);
+    push("RTO_Registration_Office", "Downtown", MeshKind::Landmark,
+         {-42.0f, 4.5f, -42.0f}, {20.0f, 9.0f, 16.0f}, {0.86f, 0.82f, 0.72f}, 0.55f);
+    push("Vehicle_Rentals_Showroom", "Downtown", MeshKind::Landmark,
+         {42.0f, 3.8f, -42.0f}, {22.0f, 7.6f, 16.0f}, {0.18f, 0.52f, 0.78f}, 0.3f, 0.35f);
+    push("Taxi_Stand_Bay", "Downtown", MeshKind::Landmark,
+         {38.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 8.0f}, {0.96f, 0.78f, 0.10f}, 0.45f);
+    push("Auto_Rickshaw_Stand", "Downtown", MeshKind::Landmark,
+         {-38.0f, 1.8f, 120.0f}, {16.0f, 3.6f, 8.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
+    push("NY_Boulevard_Strip", "NYBoulevard", MeshKind::Road,
+         {0.0f, -0.03f, -260.0f}, {24.0f, 0.12f, 180.0f}, {0.18f, 0.18f, 0.21f}, 0.8f);
+    for (int b = 0; b < 6; ++b) {
+        push("NY_Blvd_Tower_" + std::to_string(b + 1), "NYBoulevard", MeshKind::Building,
+             {(b % 2 == 0 ? -24.0f : 24.0f), 26.0f, -210.0f - static_cast<float>(b / 2) * 45.0f},
+             {18.0f, 52.0f, 18.0f}, {0.38f, 0.42f, 0.50f}, 0.35f, 0.4f);
+    }
+
+    // 5. 1 km North Bridge (20 deck segments + 20 pylons = 40 meshes)
+    for (int s = 0; s < 20; ++s) {
+        float z = -360.0f - static_cast<float>(s) * 50.0f;
+        push("NorthBridge_Deck_" + std::to_string(s + 1), "NorthBridge", MeshKind::Bridge,
+             {0.0f, 6.0f, z}, {20.0f, 1.2f, 50.0f}, {0.42f, 0.44f, 0.47f}, 0.75f);
+        push("NorthBridge_Pylon_" + std::to_string(s + 1), "NorthBridge", MeshKind::Bridge,
+             {(s % 2 == 0 ? -9.5f : 9.5f), 12.0f, z}, {1.6f, 24.0f, 1.6f}, {0.72f, 0.20f, 0.16f}, 0.45f, 0.35f);
+    }
+
+    // 6. Minecraft Voxel City (16 voxel towers + 16 voxel roofs = 32 meshes)
+    for (int v = 0; v < 16; ++v) {
+        int vx = (v % 4) - 2;
+        int vz = (v / 4);
+        float x = -320.0f + static_cast<float>(vx) * 28.0f;
+        float z = -120.0f - static_cast<float>(vz) * 28.0f;
+        float h = 16.0f + static_cast<float>((v * 7) % 24);
+        push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
+             {x, h * 0.5f, z}, {14.0f, h, 14.0f}, {0.48f, 0.46f, 0.42f}, 0.9f);
+        push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
+             {x, h + 2.0f, z}, {16.0f, 4.0f, 16.0f}, {0.22f, 0.62f, 0.24f}, 0.85f);
+    }
+
+    // 7. Dirt Bridge + Grand Cathedral (12 meshes)
+    push("DirtBridge_Span", "CathedralDistrict", MeshKind::Bridge,
+         {210.0f, 1.5f, 40.0f}, {60.0f, 1.0f, 14.0f}, {0.48f, 0.36f, 0.22f}, 0.95f);
+    push("GrandCathedral_Nave", "CathedralDistrict", MeshKind::Cathedral,
+         {290.0f, 16.0f, 40.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f);
+    push("GrandCathedral_BellTowerL", "CathedralDistrict", MeshKind::Cathedral,
+         {268.0f, 28.0f, 28.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f);
+    push("GrandCathedral_BellTowerR", "CathedralDistrict", MeshKind::Cathedral,
+         {268.0f, 28.0f, 52.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f);
+    push("GrandCathedral_SpireL", "CathedralDistrict", MeshKind::Cathedral,
+         {268.0f, 62.0f, 28.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f);
+    push("GrandCathedral_SpireR", "CathedralDistrict", MeshKind::Cathedral,
+         {268.0f, 62.0f, 52.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f);
+    for (int col = 0; col < 6; ++col) {
+        push("GrandCathedral_Buttress_" + std::to_string(col + 1), "CathedralDistrict", MeshKind::Cathedral,
+             {274.0f + static_cast<float>(col) * 6.5f, 10.0f, 25.0f},
+             {2.2f, 20.0f, 3.0f}, {0.78f, 0.74f, 0.66f}, 0.8f);
+    }
+
+    // 8. Solid Football Stadium: 4-side walls, 4K turf, lines, goalposts, LED boards (19 meshes)
+    const Vec3 st{340.0f, 0.0f, -220.0f};
+    push("Stadium_4K_Turf", "FootballStadium", MeshKind::StadiumTurf,
+         {st.x, 0.02f, st.z}, {108.0f, 0.1f, 70.0f}, {0.14f, 0.56f, 0.18f}, 0.9f);
+    push("Stadium_Wall_North", "FootballStadium", MeshKind::StadiumWall,
+         {st.x, 12.0f, st.z - 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+    push("Stadium_Wall_South", "FootballStadium", MeshKind::StadiumWall,
+         {st.x, 12.0f, st.z + 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+    push("Stadium_Wall_East", "FootballStadium", MeshKind::StadiumWall,
+         {st.x + 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+    push("Stadium_Wall_West", "FootballStadium", MeshKind::StadiumWall,
+         {st.x - 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+    push("Stadium_CenterLine", "FootballStadium", MeshKind::RoadLine,
+         {st.x, 0.09f, st.z}, {0.3f, 0.02f, 64.0f}, {0.98f, 0.98f, 0.98f}, 0.5f);
+    push("Stadium_Touchline_N", "FootballStadium", MeshKind::RoadLine,
+         {st.x, 0.09f, st.z - 32.0f}, {100.0f, 0.02f, 0.3f}, {0.98f, 0.98f, 0.98f}, 0.5f);
+    push("Stadium_Touchline_S", "FootballStadium", MeshKind::RoadLine,
+         {st.x, 0.09f, st.z + 32.0f}, {100.0f, 0.02f, 0.3f}, {0.98f, 0.98f, 0.98f}, 0.5f);
+    push("Stadium_Goalpost_West", "FootballStadium", MeshKind::Goalpost,
+         {st.x - 50.0f, 1.3f, st.z}, {1.2f, 2.6f, 7.5f}, {0.96f, 0.96f, 0.96f}, 0.3f, 0.5f);
+    push("Stadium_Goalpost_East", "FootballStadium", MeshKind::Goalpost,
+         {st.x + 50.0f, 1.3f, st.z}, {1.2f, 2.6f, 7.5f}, {0.96f, 0.96f, 0.96f}, 0.3f, 0.5f);
+    for (int led = 0; led < 4; ++led) {
+        push("Stadium_LED_Board_" + std::to_string(led + 1), "FootballStadium", MeshKind::Landmark,
+             {st.x + (led < 2 ? 0.0f : (led == 2 ? 55.0f : -55.0f)),
+              1.1f,
+              st.z + (led >= 2 ? 0.0f : (led == 0 ? -36.0f : 36.0f))},
+             {led < 2 ? 96.0f : 0.8f, 1.8f, led < 2 ? 0.8f : 62.0f},
+             {0.08f, 0.72f, 0.95f}, 0.2f, 0.2f);
+    }
+    for (int f = 0; f < 4; ++f) {
+        float fx = st.x + (f % 2 == 0 ? -58.0f : 58.0f);
+        float fz = st.z + (f < 2 ? -40.0f : 40.0f);
+        push("Stadium_FloodlightTower_" + std::to_string(f + 1), "FootballStadium", MeshKind::LightPole,
+             {fx, 22.0f, fz}, {2.0f, 44.0f, 2.0f}, {0.82f, 0.84f, 0.88f}, 0.35f, 0.6f);
+    }
+
+    // 9. South Tunnel + 4K Waving Forest (36 trees + 36 waving grass patches + 6 Cupmarked Stones + 4 tunnel = 82 meshes)
+    push("SouthTunnel_Arch", "SouthTunnel", MeshKind::Bridge,
+         {0.0f, 5.5f, 260.0f}, {22.0f, 11.0f, 70.0f}, {0.30f, 0.32f, 0.35f}, 0.85f);
+    push("SouthTunnel_Road", "SouthTunnel", MeshKind::Road,
+         {0.0f, -0.04f, 260.0f}, {16.0f, 0.1f, 90.0f}, {0.14f, 0.14f, 0.16f}, 0.85f);
+    for (int t = 0; t < 36; ++t) {
+        int tx = (t % 6) - 3;
+        int tz = (t / 6);
+        float x = static_cast<float>(tx) * 28.0f + 14.0f;
+        float z = 330.0f + static_cast<float>(tz) * 26.0f;
+        push("ForestTree_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestTree,
+             {x, 6.5f, z}, {4.5f, 13.0f, 4.5f}, {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f);
+        push("ForestGrass4K_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestGrassPatch,
+             {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f, 0.0f, 0.65f);
+    }
+    for (int c = 0; c < 6; ++c) {
+        push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
+             {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
+             {2.6f, 2.4f, 2.2f}, {0.50f, 0.49f, 0.46f}, 0.95f);
+    }
+
+    // 10. Railway Track + International Airport + Boeing C-17B (24 meshes)
+    for (int r = 0; r < 14; ++r) {
+        push("RailwayTrack_Seg_" + std::to_string(r + 1), "Railway", MeshKind::RailwayTrack,
+             {-560.0f + static_cast<float>(r) * 85.0f, 0.12f, 420.0f},
+             {85.0f, 0.25f, 4.2f}, {0.36f, 0.30f, 0.26f}, 0.85f, 0.35f);
+    }
+    push("Airport_Runway_Main", "InternationalAirport", MeshKind::Runway,
+         {-420.0f, -0.02f, 200.0f}, {48.0f, 0.1f, 320.0f}, {0.17f, 0.18f, 0.20f}, 0.82f);
+    push("Airport_Terminal", "InternationalAirport", MeshKind::Building,
+         {-480.0f, 9.0f, 200.0f}, {36.0f, 18.0f, 92.0f}, {0.82f, 0.86f, 0.90f}, 0.35f, 0.3f);
+    push("Airport_ATC_Tower", "InternationalAirport", MeshKind::Building,
+         {-480.0f, 24.0f, 130.0f}, {10.0f, 48.0f, 10.0f}, {0.88f, 0.90f, 0.92f}, 0.3f, 0.35f);
+    // Boeing C-17B Globemaster (Fuselage, Wings, Tail, 4 Engines = 7 meshes)
+    push("Boeing_C17B_Fuselage", "InternationalAirport", MeshKind::Aircraft,
+         {-420.0f, 5.2f, 180.0f}, {6.8f, 6.2f, 53.0f}, {0.52f, 0.55f, 0.58f}, 0.45f, 0.55f);
+    push("Boeing_C17B_Wings", "InternationalAirport", MeshKind::Aircraft,
+         {-420.0f, 7.4f, 182.0f}, {51.7f, 0.9f, 7.5f}, {0.50f, 0.53f, 0.56f}, 0.45f, 0.55f);
+    push("Boeing_C17B_Tail", "InternationalAirport", MeshKind::Aircraft,
+         {-420.0f, 11.8f, 204.0f}, {1.2f, 11.0f, 6.8f}, {0.48f, 0.51f, 0.55f}, 0.45f, 0.55f);
+    for (int e = 0; e < 4; ++e) {
+        float ex = -420.0f + (e < 2 ? -15.0f + e * 6.5f : 8.5f + (e - 2) * 6.5f);
+        push("Boeing_C17B_Engine_" + std::to_string(e + 1), "InternationalAirport", MeshKind::Aircraft,
+             {ex, 5.8f, 179.0f}, {2.4f, 2.4f, 4.6f}, {0.36f, 0.38f, 0.42f}, 0.35f, 0.7f);
+    }
+
+    // 11. City Streetlight Poles (24 poles so total static meshes >= 325)
+    for (int i = 0; i < 24; ++i) {
+        float x = static_cast<float>((i % 6) - 2) * 80.0f + 9.5f;
+        float z = static_cast<float>((i / 6) - 2) * 80.0f + 9.5f;
+        push("StreetlightPole_" + std::to_string(i + 1), "Downtown", MeshKind::LightPole,
+             {x, 4.5f, z}, {0.35f, 9.0f, 0.35f}, {0.45f, 0.47f, 0.50f}, 0.4f, 0.7f);
+    }
+}
+
+// ============================================================================
+// 34+ Dynamic Point Lights (24 City Streetlights + 6 Cathedral + 4 Stadium)
+// ============================================================================
+void DriveVerseGame::buildLights() {
+    for (int i = 0; i < 24; ++i) {
+        float x = static_cast<float>((i % 6) - 2) * 80.0f + 9.5f;
+        float z = static_cast<float>((i / 6) - 2) * 80.0f + 9.5f;
+        lights_.push_back({"Streetlight_" + std::to_string(i + 1),
+                           {x, 8.8f, z}, {1.0f, 0.88f, 0.65f}, 14.0f, 38.0f, true});
+    }
+    for (int i = 0; i < 6; ++i) {
+        lights_.push_back({"CathedralGoldenLight_" + std::to_string(i + 1),
+                           {274.0f + static_cast<float>(i) * 6.5f, 14.0f, 40.0f},
+                           {1.0f, 0.78f, 0.36f}, 24.0f, 55.0f, false});
+    }
+    const Vec3 st{340.0f, 0.0f, -220.0f};
+    for (int f = 0; f < 4; ++f) {
+        float fx = st.x + (f % 2 == 0 ? -58.0f : 58.0f);
+        float fz = st.z + (f < 2 ? -40.0f : 40.0f);
+        lights_.push_back({"StadiumFloodlight_" + std::to_string(f + 1),
+                           {fx, 43.0f, fz}, {0.96f, 0.98f, 1.0f}, 85.0f, 160.0f, false});
+    }
+}
+
+// ============================================================================
+// Spawn All 33 Vehicles with Configured Doors & Real-Life Plates
+// ============================================================================
+void DriveVerseGame::spawnVehicles() {
+    vehicles_.reserve(catalog_.size());
+    for (size_t i = 0; i < catalog_.size(); ++i) {
+        const VehicleSpec& spec = catalog_[i];
+        VehicleInstance v;
+        v.specIndex = static_cast<int>(i);
+        char plateBuf[32];
+        std::snprintf(plateBuf, sizeof(plateBuf), "KL 07 DV %04zu", 1001 + i);
+        v.plateNumber = plateBuf;
+
+        // Place first vehicle (Lamborghini Aventador) & Tata Tiago near player spawn
+        if (spec.id == "tata_tiago") {
+            v.position = {16.0f, 0.0f, 12.0f};
+            v.isTrafficAI = false;
+        } else if (i == 0) {
+            v.position = {8.0f, 0.0f, 16.0f};
+            v.isTrafficAI = false;
+        } else {
+            int lane = static_cast<int>(i % 5) - 2;
+            v.aiLaneIndex = lane;
+            v.position = {
+                static_cast<float>(lane) * 80.0f + ((i % 2 == 0) ? 4.0f : -4.0f),
+                0.0f,
+                -180.0f + static_cast<float>(i) * 12.0f
+            };
+            v.aiTargetSpeedKmh = std::min(55.0f, spec.topSpeedKmh * 0.45f);
+            v.isTrafficAI = true;
+            v.offeringLift = (i % 3 == 0);
+        }
+
+        if (spec.isPolice && police_.patrolVehicleIndex < 0) {
+            police_.patrolVehicleIndex = static_cast<int>(i);
+        }
+
+        // Configure 5 door hinge/handle sockets relative to vehicle dimensions
+        float halfW = spec.dimensions.x * 0.5f;
+        float halfL = spec.dimensions.z * 0.5f;
+        float handleH = spec.dimensions.y * 0.58f;
+
+        // 0: Front Right, 1: Front Left, 2: Rear Right, 3: Rear Left, 4: Boot
+        v.doors[0] = {0.0f, 0.0f, { halfW, handleH,  0.45f}, { 0.04f, 0.0f, -0.82f}, 1.18f, true};
+        v.doors[1] = {0.0f, 0.0f, {-halfW, handleH,  0.45f}, {-0.04f, 0.0f, -0.82f}, 1.18f, false};
+        v.doors[2] = {0.0f, 0.0f, { halfW, handleH, -0.55f}, { 0.04f, 0.0f, -0.78f}, 1.15f, true};
+        v.doors[3] = {0.0f, 0.0f, {-halfW, handleH, -0.55f}, {-0.04f, 0.0f, -0.78f}, 1.15f, false};
+        v.doors[4] = {0.0f, 0.0f, { 0.0f,  handleH + 0.25f, -halfL}, {0.0f, -0.25f, -0.15f}, 1.25f, true};
+
+        vehicles_.push_back(v);
+    }
+}
+
+void DriveVerseGame::spawnNPCsAndFootball() {
+    // 24 Walking City NPCs
+    for (int i = 0; i < 24; ++i) {
+        WalkingNPC n;
+        n.id = static_cast<uint32_t>(i + 1);
+        n.name = "Citizen_" + std::to_string(i + 1);
+        float bx = static_cast<float>((i % 5) - 2) * 80.0f + 10.5f;
+        float bz = static_cast<float>((i / 5) - 2) * 80.0f + 10.5f;
+        n.position = {bx, 0.0f, bz};
+        n.patrolMin = {bx, 0.0f, bz - 35.0f};
+        n.patrolMax = {bx, 0.0f, bz + 35.0f};
+        n.walkSpeed = 1.2f + 0.1f * static_cast<float>(i % 5);
+        n.shirtColor = {0.2f + 0.15f * (i % 5), 0.3f + 0.12f * (i % 4), 0.7f - 0.1f * (i % 4)};
+        npcs_.push_back(n);
+    }
+
+    // 5v5 Football Match (10 players + 1 Referee = 11 actors)
+    football_.actors.clear();
+    const Vec3 st{340.0f, 0.0f, -220.0f};
+    const std::array<Vec3, 5> blueOffsets = {{
+        {-42.0f, 0.0f, 0.0f}, {-24.0f, 0.0f, -12.0f}, {-24.0f, 0.0f, 12.0f},
+        {-10.0f, 0.0f, -8.0f}, {-8.0f, 0.0f, 8.0f}
+    }};
+    for (int i = 0; i < 5; ++i) {
+        Vec3 bp = st + blueOffsets[i];
+        football_.actors.push_back({"Blue_" + std::to_string(i + 1), 0, bp, bp, 0.0f});
+        Vec3 rp = st + Vec3{-blueOffsets[i].x, 0.0f, -blueOffsets[i].z};
+        football_.actors.push_back({"Red_" + std::to_string(i + 1), 1, rp, rp, kPi});
+    }
+    football_.actors.push_back({"Referee", 2, st + Vec3{0.0f, 0.0f, -16.0f}, st + Vec3{0.0f, 0.0f, -16.0f}, 0.0f});
+    football_.ballPos = st + Vec3{0.0f, 0.35f, 0.0f};
+}
+
+// ============================================================================
+// 130,000+ 10-Year Stock Market (36 Tickers x 3,650 Daily Candles = 131,400)
+// ============================================================================
+void DriveVerseGame::buildTenYearStockMarket() {
+    static const char* kSymbols[36] = {
+        "DVAUTO", "LSCORP", "PETROX", "AERO17", "VOXEL", "STADIA",
+        "HCTRMG", "TIAGO",  "ALPHD",  "GTRNSM", "RTOFIN", "METRO7",
+        "CATHGD", "FORST4", "CABNET", "BIKEX",  "BUSLN",  "SKYBLD",
+        "NYBLVD", "BRDG1K", "AMBLNC", "PATROL", "CAFE24", "RENTAL",
+        "SOLARX", "VULK3D", "CHIPARM","CLOUDG", "STEELX", "TIRES9",
+        "OILTNK", "BANKDV", "INSURE", "INFRA8", "RAIL7W", "LOGIST"
+    };
+
+    constexpr int kDaysInTenYears = 3650;
+    stockMarket_.reserve(36);
+    for (int i = 0; i < 36; ++i) {
+        StockTicker t;
+        t.symbol = kSymbols[i];
+        t.companyName = std::string(kSymbols[i]) + " Industries Ltd.";
+        t.volatility = 0.012f + 0.004f * static_cast<float>(i % 6);
+        float price = 120.0f + static_cast<float>(i * 47 % 900);
+        t.tenYearDailyHistory.resize(kDaysInTenYears);
+        for (int d = 0; d < kDaysInTenYears; ++d) {
+            float delta = (nextRand01() - 0.492f) * 2.0f * t.volatility;
+            price = std::max(15.0f, price * (1.0f + delta));
+            t.tenYearDailyHistory[d] = price;
+        }
+        t.openPrice = price;
+        t.currentPrice = price;
+        stockMarket_.push_back(t);
+    }
+}
+
+// ============================================================================
+// 2-Bone Analytical Hand-IK Solver (Law of Cosines + Pole Vector Constraint)
+// ============================================================================
+TwoBoneIKResult DriveVerseGame::solveTwoBoneHandIK(
+    const Vec3& shoulder,
+    const Vec3& target,
+    const Vec3& poleHint,
+    float upperLen,
+    float lowerLen) {
+    TwoBoneIKResult res;
+    res.shoulderPos = shoulder;
+
+    Vec3 toTarget = target - shoulder;
+    float dist = length(toTarget);
+    float maxReach = (upperLen + lowerLen) * 0.999f;
+    float minReach = std::fabs(upperLen - lowerLen) + 0.01f;
+    float clampedDist = clampf(dist, minReach, maxReach);
+
+    Vec3 dir = normalize(toTarget);
+    Vec3 poleDir = poleHint - shoulder;
+    // Project poleHint perpendicular to shoulder->target axis
+    poleDir = poleDir - dir * dot(poleDir, dir);
+    if (length(poleDir) < 1e-4f) {
+        poleDir = {0.0f, -1.0f, 0.0f};
+        poleDir = poleDir - dir * dot(poleDir, dir);
+    }
+    Vec3 bendAxis = normalize(poleDir);
+
+    // Law of cosines for shoulder angle alpha
+    float cosAlpha = (upperLen * upperLen + clampedDist * clampedDist - lowerLen * lowerLen) /
+                     (2.0f * upperLen * clampedDist);
+    cosAlpha = clampf(cosAlpha, -1.0f, 1.0f);
+    float sinAlpha = std::sqrt(std::max(0.0f, 1.0f - cosAlpha * cosAlpha));
+
+    res.elbowPos = shoulder + dir * (upperLen * cosAlpha) + bendAxis * (upperLen * sinAlpha);
+    res.handPos = shoulder + dir * clampedDist;
+    res.reachError = length(target - res.handPos);
+    res.targetReached = (res.reachError < 0.03f);
+    return res;
+}
+
+Vec3 DriveVerseGame::computeDoorHandleWorldPos(const VehicleInstance& veh, int doorIdx) const {
+    const VehicleSpec& spec = catalog_[veh.specIndex];
+    const DoorState& door = veh.doors[static_cast<size_t>(doorIdx)];
+    float angle = door.openAmount * door.maxAngleRad;
+
+    Vec3 localHandle;
+    if (spec.doorMechanism == DoorMechanism::ScissorUpward) {
+        // Rotate upward around local X axis (scissor door)
+        float c = std::cos(angle);
+        float s = std::sin(angle);
+        localHandle = {
+            door.localHingeOffset.x + door.localHandleOffset.x,
+            door.localHingeOffset.y + (-door.localHandleOffset.z * s),
+            door.localHingeOffset.z + ( door.localHandleOffset.z * c)
+        };
+    } else if (spec.doorMechanism == DoorMechanism::SlidingRear && (doorIdx == 2 || doorIdx == 3)) {
+        // Slide rearward along local Z axis (Toyota Alphard)
+        localHandle = {
+            door.localHingeOffset.x + (door.isRightSide ? 0.14f : -0.14f) * std::min(1.0f, door.openAmount * 4.0f),
+            door.localHingeOffset.y,
+            door.localHingeOffset.z + door.localHandleOffset.z - 0.85f * door.openAmount
+        };
+    } else if (doorIdx == 4) {
+        // Boot lid hinges upward
+        float c = std::cos(angle);
+        float s = std::sin(angle);
+        localHandle = {
+            door.localHingeOffset.x,
+            door.localHingeOffset.y + door.localHandleOffset.y * c - door.localHandleOffset.z * s,
+            door.localHingeOffset.z + door.localHandleOffset.y * s + door.localHandleOffset.z * c
+        };
+    } else {
+        // Standard outward swing around Y axis
+        float signedAngle = door.isRightSide ? -angle : angle;
+        float c = std::cos(signedAngle);
+        float s = std::sin(signedAngle);
+        localHandle = {
+            door.localHingeOffset.x + door.localHandleOffset.x * c + door.localHandleOffset.z * s,
+            door.localHingeOffset.y + door.localHandleOffset.y,
+            door.localHingeOffset.z - door.localHandleOffset.x * s + door.localHandleOffset.z * c
+        };
+    }
+
+    float cy = std::cos(veh.yawRad);
+    float sy = std::sin(veh.yawRad);
+    return {
+        veh.position.x + localHandle.x * cy + localHandle.z * sy,
+        veh.position.y + localHandle.y,
+        veh.position.z - localHandle.x * sy + localHandle.z * cy
+    };
+}
+
+bool DriveVerseGame::triggerNearestDoorHandIK() {
+    int bestVeh = -1;
+    int bestDoor = 0;
+    float bestDist = 4.2f;
+
+    for (size_t i = 0; i < vehicles_.size(); ++i) {
+        const VehicleSpec& spec = catalog_[vehicles_[i].specIndex];
+        if (spec.doorMechanism == DoorMechanism::NoneMotorcycle ||
+            spec.doorMechanism == DoorMechanism::OpenSide) {
+            continue;
+        }
+        int doorCount = (spec.category == VehicleCategory::SupercarSports) ? 2 : 5;
+        for (int d = 0; d < doorCount; ++d) {
+            Vec3 handle = computeDoorHandleWorldPos(vehicles_[i], d);
+            float dist = length(handle - (player_.position + Vec3{0.0f, 1.1f, 0.0f}));
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestVeh = static_cast<int>(i);
+                bestDoor = d;
+            }
+        }
+    }
+
+    if (bestVeh < 0) return false;
+
+    auto& door = vehicles_[bestVeh].doors[static_cast<size_t>(bestDoor)];
+    bool shouldOpen = (door.openAmount < 0.5f);
+    door.targetOpen = shouldOpen ? 1.0f : 0.0f;
+
+    player_.handIK.targetVehicleIndex = bestVeh;
+    player_.handIK.targetDoorIndex = bestDoor;
+    player_.handIK.openingDoor = shouldOpen;
+    player_.handIK.phase = HandIKPhase::ReachingHandle;
+    player_.handIK.phaseProgress = 0.0f;
+    return true;
+}
+
+void DriveVerseGame::stepHandIKDoor(float dt) {
+    auto& ik = player_.handIK;
+    if (ik.phase == HandIKPhase::Idle || ik.targetVehicleIndex < 0) return;
+
+    VehicleInstance& veh = vehicles_[static_cast<size_t>(ik.targetVehicleIndex)];
+    DoorState& door = veh.doors[static_cast<size_t>(ik.targetDoorIndex)];
+    Vec3 handleWorld = computeDoorHandleWorldPos(veh, ik.targetDoorIndex);
+
+    // Position player shoulder at natural reach distance beside the door
+    Vec3 shoulder = player_.position + Vec3{0.22f, 1.38f, 0.0f};
+    Vec3 poleHint = shoulder + Vec3{0.25f, -0.35f, -0.20f};
+
+    if (ik.phase == HandIKPhase::ReachingHandle) {
+        ik.phaseProgress = std::min(1.0f, ik.phaseProgress + dt * 3.2f);
+        Vec3 restHand = shoulder + Vec3{0.05f, -0.45f, 0.18f};
+        Vec3 target = lerp3(restHand, handleWorld, ik.phaseProgress);
+        ik.currentPose = solveTwoBoneHandIK(shoulder, target, poleHint, ik.upperArmLen, ik.forearmLen);
+        if (ik.phaseProgress >= 1.0f) {
+            ik.phase = HandIKPhase::MovingDoor;
+            ik.phaseProgress = 0.0f;
+        }
+    } else if (ik.phase == HandIKPhase::MovingDoor) {
+        ik.phaseProgress = std::min(1.0f, ik.phaseProgress + dt * 1.45f);
+        door.openAmount = ik.openingDoor ? ik.phaseProgress : (1.0f - ik.phaseProgress);
+        handleWorld = computeDoorHandleWorldPos(veh, ik.targetDoorIndex);
+        ik.currentPose = solveTwoBoneHandIK(shoulder, handleWorld, poleHint, ik.upperArmLen, ik.forearmLen);
+        if (ik.phaseProgress >= 1.0f) {
+            door.openAmount = door.targetOpen;
+            ik.phase = HandIKPhase::Retracting;
+            ik.phaseProgress = 0.0f;
+        }
+    } else if (ik.phase == HandIKPhase::Retracting) {
+        ik.phaseProgress = std::min(1.0f, ik.phaseProgress + dt * 3.5f);
+        Vec3 restHand = shoulder + Vec3{0.05f, -0.45f, 0.18f};
+        Vec3 target = lerp3(handleWorld, restHand, ik.phaseProgress);
+        ik.currentPose = solveTwoBoneHandIK(shoulder, target, poleHint, ik.upperArmLen, ik.forearmLen);
+        if (ik.phaseProgress >= 1.0f) {
+            ik.phase = HandIKPhase::Idle;
+            ik.phaseProgress = 0.0f;
+        }
+    }
+}
+
+// ============================================================================
+// Realistic Automatic Transmission with Real-Life Speed Limit & Shift Speed-Dip
+// ============================================================================
+void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttle, float dt) {
+    const VehicleSpec& spec = catalog_[veh.specIndex];
+    float speedMps = veh.speedKmh * kKmhToMps;
+
+    // Gear speed band thresholds
+    float gearTopKmh = spec.topSpeedKmh * (static_cast<float>(veh.currentGear) / static_cast<float>(spec.gearCount));
+    float prevGearTopKmh = (veh.currentGear > 1)
+        ? spec.topSpeedKmh * (static_cast<float>(veh.currentGear - 1) / static_cast<float>(spec.gearCount))
+        : 0.0f;
+
+    // Automatic upshift trigger
+    if (veh.shiftTimer <= 0.0f && throttle > 0.25f &&
+        veh.currentGear < spec.gearCount && veh.speedKmh >= gearTopKmh * 0.96f) {
+        veh.currentGear++;
+        veh.shiftTimer = spec.shiftCutSeconds;
+        veh.inShiftDip = true;
+        veh.lastShiftSpeedDropKmh = 0.0f;
+    }
+
+    // Automatic downshift trigger
+    if (veh.shiftTimer <= 0.0f && veh.currentGear > 1 &&
+        veh.speedKmh < prevGearTopKmh * 0.80f) {
+        veh.currentGear--;
+    }
+
+    // Aerodynamic + rolling drag
+    float aeroDrag = 0.00042f * speedMps * speedMps + 0.22f;
+
+    if (veh.shiftTimer > 0.0f) {
+        // Torque cut during automatic shift -> natural slight speed dip (~1.5 - 3.5 km/h)
+        veh.shiftTimer = std::max(0.0f, veh.shiftTimer - dt);
+        float beforeKmh = veh.speedKmh;
+        float dipDecelMps2 = std::max(aeroDrag + 1.45f, 1.8f);
+        speedMps = std::max(0.0f, speedMps - dipDecelMps2 * dt);
+        veh.speedKmh = speedMps * kMpsToKmh;
+        veh.lastShiftSpeedDropKmh += std::max(0.0f, beforeKmh - veh.speedKmh);
+        if (veh.shiftTimer <= 0.0f) {
+            veh.inShiftDip = false;
+        }
+    } else {
+        float gearFactor = 1.18f - 0.08f * static_cast<float>(veh.currentGear - 1);
+        float netAccel = 0.0f;
+        if (throttle > 0.01f && veh.fuelPercent > 0.0f) {
+            netAccel = spec.accelMps2 * throttle * gearFactor - aeroDrag;
+            veh.fuelPercent = std::max(0.0f, veh.fuelPercent - 0.008f * throttle * dt);
+            veh.brakeLightsOn = false;
+        } else if (throttle < -0.01f) {
+            netAccel = -spec.brakeMps2 * (-throttle) - aeroDrag;
+            veh.brakeLightsOn = true;
+        } else {
+            netAccel = -aeroDrag * 1.4f;
+            veh.brakeLightsOn = false;
+        }
+        speedMps = std::max(0.0f, speedMps + netAccel * dt);
+        veh.speedKmh = std::min(spec.topSpeedKmh, speedMps * kMpsToKmh);
+    }
+
+    // Compute realistic engine RPM for current gear
+    float newGearTop = spec.topSpeedKmh * (static_cast<float>(veh.currentGear) / static_cast<float>(spec.gearCount));
+    float newGearFloor = (veh.currentGear > 1)
+        ? spec.topSpeedKmh * (static_cast<float>(veh.currentGear - 1) / static_cast<float>(spec.gearCount)) * 0.65f
+        : 0.0f;
+    float normRpm = clampf((veh.speedKmh - newGearFloor) / std::max(10.0f, newGearTop - newGearFloor), 0.0f, 1.0f);
+    veh.engineRpm = lerpf(spec.idleRpm, spec.redlineRpm, normRpm);
+}
+
+// ============================================================================
+// Vehicle Entry/Exit, Hitchhiking, Economy & Main Update Loop
+// ============================================================================
+bool DriveVerseGame::enterOrExitNearestVehicle() {
+    if (player_.activeVehicleIndex >= 0) {
+        VehicleInstance& veh = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+        const VehicleSpec& spec = catalog_[veh.specIndex];
+        veh.isPlayerControlled = false;
+        float exitSide = (spec.driveSide == DriveSide::RHD) ? 2.1f : -2.1f;
+        player_.position = veh.position + Vec3{std::cos(veh.yawRad) * exitSide, 0.0f, -std::sin(veh.yawRad) * exitSide};
+        player_.activeVehicleIndex = -1;
+        return true;
+    }
+
+    int bestIdx = -1;
+    float bestDist = 4.5f;
+    for (size_t i = 0; i < vehicles_.size(); ++i) {
+        float d = length(vehicles_[i].position - player_.position);
+        if (d < bestDist) {
+            bestDist = d;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    if (bestIdx < 0) return false;
+
+    player_.activeVehicleIndex = bestIdx;
+    vehicles_[static_cast<size_t>(bestIdx)].isPlayerControlled = true;
+    vehicles_[static_cast<size_t>(bestIdx)].isTrafficAI = false;
+    return true;
+}
+
+bool DriveVerseGame::askForLift() {
+    for (size_t i = 0; i < vehicles_.size(); ++i) {
+        if (vehicles_[i].offeringLift && length(vehicles_[i].position - player_.position) < 18.0f) {
+            vehicles_[i].aiTargetSpeedKmh = 0.0f;
+            vehicles_[i].doors[1].targetOpen = 1.0f;
+            vehicles_[i].doors[1].openAmount = 1.0f;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DriveVerseGame::refuelPlayerVehicle(float liters) {
+    if (player_.activeVehicleIndex < 0) return false;
+    VehicleInstance& veh = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+    if (length(veh.position - petrolStation_.stationPos) > 25.0f) return false;
+    if (petrolStation_.undergroundTankLiters < liters) return false;
+    double cost = static_cast<double>(liters) * 104.5;
+    if (economy_.cashInr < cost) return false;
+
+    economy_.cashInr -= cost;
+    petrolStation_.undergroundTankLiters -= liters;
+    petrolStation_.attendantFueling = true;
+    petrolStation_.nozzleAnimProgress = 0.0f;
+    veh.fuelPercent = std::min(100.0f, veh.fuelPercent + liters * 1.8f);
+    return true;
+}
+
+bool DriveVerseGame::registerVehicleAtRTO(int vehicleIndex) {
+    if (vehicleIndex < 0 || static_cast<size_t>(vehicleIndex) >= vehicles_.size()) return false;
+    constexpr double kRtoFee = 18500.0;
+    if (economy_.cashInr < kRtoFee) return false;
+    economy_.cashInr -= kRtoFee;
+    vehicles_[static_cast<size_t>(vehicleIndex)].rtoRegistered = true;
+    economy_.registeredVehiclesCount++;
+    return true;
+}
+
+bool DriveVerseGame::takeBankLoan(double amountInr) {
+    if (amountInr <= 0.0 || amountInr > 50000000.0) return false;
+    economy_.cashInr += amountInr;
+    economy_.loanBalanceInr += amountInr;
+    return true;
+}
+
+bool DriveVerseGame::buyStock(size_t tickerIdx, int shares) {
+    if (tickerIdx >= stockMarket_.size() || shares <= 0) return false;
+    double cost = static_cast<double>(stockMarket_[tickerIdx].currentPrice) * shares;
+    if (economy_.cashInr < cost) return false;
+    economy_.cashInr -= cost;
+    stockMarket_[tickerIdx].sharesOwned += shares;
+    return true;
+}
+
+bool DriveVerseGame::sellStock(size_t tickerIdx, int shares) {
+    if (tickerIdx >= stockMarket_.size() || shares <= 0) return false;
+    if (stockMarket_[tickerIdx].sharesOwned < shares) return false;
+    economy_.cashInr += static_cast<double>(stockMarket_[tickerIdx].currentPrice) * shares;
+    stockMarket_[tickerIdx].sharesOwned -= shares;
+    return true;
+}
+
+void DriveVerseGame::update(float dt, const InputState& input) {
+    dt = clampf(dt, 0.001f, 0.05f);
+
+    // Advance 24h day-night clock (1 game hour = 60 real seconds)
+    timeOfDayHours_ += dt / 60.0f;
+    if (timeOfDayHours_ >= 24.0f) {
+        timeOfDayHours_ -= 24.0f;
+        currentDay_++;
+        petrolStation_.tankerArrivedToday = false;
+    }
+
+    if (input.interactEnterExit) enterOrExitNearestVehicle();
+    if (input.triggerHandIKDoor) triggerNearestDoorHandIK();
+    if (input.askForLift) askForLift();
+    if (input.cycleCamera) {
+        int nextCam = (static_cast<int>(player_.cameraMode) + 1) % 3;
+        player_.cameraMode = static_cast<CameraMode>(nextCam);
+    }
+
+    player_.cameraYawOffset += input.lookDeltaX * 0.004f;
+    player_.cameraPitchRad = clampf(player_.cameraPitchRad + input.lookDeltaY * 0.003f, -0.35f, 1.15f);
+
+    if (player_.activeVehicleIndex < 0) {
+        // On-foot movement
+        float moveSpeed = 4.6f;
+        player_.yawRad += input.moveRight * 2.2f * dt;
+        Vec3 forward{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
+        player_.position = player_.position + forward * (input.moveForward * moveSpeed * dt);
+    } else if (input.toggleLights) {
+        auto& v = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+        v.headlightsOn = !v.headlightsOn;
+    }
+
+    stepVehiclesAndCollisions(dt, input);
+    stepHandIKDoor(dt);
+    stepNPCs(dt);
+    stepFootball(dt);
+    stepTrain(dt);
+    stepPolice(dt);
+    stepPetrolStationAndMorningTanker(dt);
+    stepStockMarketTick(dt);
+}
+
+void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input) {
+    bool isNight = (timeOfDayHours_ < 6.0f || timeOfDayHours_ > 18.5f);
+
+    for (size_t i = 0; i < vehicles_.size(); ++i) {
+        VehicleInstance& v = vehicles_[i];
+        if (v.isPlayerControlled) {
+            v.steerAngleRad = lerpf(v.steerAngleRad, input.moveRight * 0.52f, dt * 8.0f);
+            stepVehicleTransmission(v, input.moveForward, dt);
+        } else if (v.isTrafficAI) {
+            v.headlightsOn = isNight;
+            float throttle = (v.speedKmh < v.aiTargetSpeedKmh) ? 0.55f : 0.0f;
+            stepVehicleTransmission(v, throttle, dt);
+            // Keep AI cars on paved avenues and wrap cleanly at city bounds
+            if (v.position.z > 205.0f) v.position.z = -205.0f;
+            if (v.position.z < -205.0f) v.position.z = 205.0f;
+        }
+
+        float speedMps = v.speedKmh * kKmhToMps;
+        if (std::fabs(speedMps) > 0.05f) {
+            v.yawRad += v.steerAngleRad * (speedMps / 4.2f) * dt;
+        }
+        v.velocity = {std::sin(v.yawRad) * speedMps, 0.0f, std::cos(v.yawRad) * speedMps};
+        v.position = v.position + v.velocity * dt;
+        v.wheelSpinRad += (speedMps / 0.34f) * dt;
+
+        if (v.isPlayerControlled) {
+            player_.position = v.position;
+            player_.yawRad = v.yawRad;
+            if (v.speedKmh > 140.0f && police_.wantedStars == 0) {
+                police_.wantedStars = 1;
+            }
+        }
+    }
+
+    // Bounding-box crash physics between vehicles (momentum transfer)
+    for (size_t a = 0; a < vehicles_.size(); ++a) {
+        for (size_t b = a + 1; b < vehicles_.size(); ++b) {
+            Vec3 delta = vehicles_[b].position - vehicles_[a].position;
+            float dist = length(delta);
+            float minDist = 3.2f;
+            if (dist > 1e-4f && dist < minDist) {
+                Vec3 n = delta / dist;
+                float push = (minDist - dist) * 0.5f;
+                vehicles_[a].position = vehicles_[a].position - n * push;
+                vehicles_[b].position = vehicles_[b].position + n * push;
+                vehicles_[a].speedKmh *= 0.55f;
+                vehicles_[b].speedKmh *= 0.55f;
+                vehicles_[a].health = std::max(0.0f, vehicles_[a].health - 6.0f);
+                vehicles_[b].health = std::max(0.0f, vehicles_[b].health - 6.0f);
+            }
+        }
+    }
+}
+
+void DriveVerseGame::stepNPCs(float dt) {
+    for (auto& n : npcs_) {
+        n.walkPhase += dt * n.walkSpeed;
+        float t = 0.5f + 0.5f * std::sin(n.walkPhase * 0.15f);
+        n.position = lerp3(n.patrolMin, n.patrolMax, t);
+        n.yawRad = (std::cos(n.walkPhase * 0.15f) >= 0.0f) ? 0.0f : kPi;
+    }
+}
+
+void DriveVerseGame::stepFootball(float dt) {
+    const Vec3 st{340.0f, 0.0f, -220.0f};
+    football_.matchClockSec += dt;
+    football_.ballPos = football_.ballPos + football_.ballVel * dt;
+    football_.ballVel = football_.ballVel * (1.0f - 0.35f * dt);
+
+    // Bounce off pitch boundaries & detect goals
+    if (football_.ballPos.z < st.z - 31.0f || football_.ballPos.z > st.z + 31.0f) {
+        football_.ballVel.z = -football_.ballVel.z;
+    }
+    if (football_.ballPos.x < st.x - 49.0f) {
+        if (std::fabs(football_.ballPos.z - st.z) < 3.8f) {
+            football_.scoreRed++;
+            football_.ballPos = st + Vec3{0.0f, 0.35f, 0.0f};
+            football_.ballVel = {5.0f, 0.0f, 2.0f};
+        } else {
+            football_.ballVel.x = std::fabs(football_.ballVel.x);
+        }
+    } else if (football_.ballPos.x > st.x + 49.0f) {
+        if (std::fabs(football_.ballPos.z - st.z) < 3.8f) {
+            football_.scoreBlue++;
+            football_.ballPos = st + Vec3{0.0f, 0.35f, 0.0f};
+            football_.ballVel = {-5.0f, 0.0f, -2.0f};
+        } else {
+            football_.ballVel.x = -std::fabs(football_.ballVel.x);
+        }
+    }
+
+    // Move players toward ball / home zones and kick when close
+    for (auto& actor : football_.actors) {
+        Vec3 target = (actor.team == 2)
+            ? Vec3{football_.ballPos.x, 0.0f, football_.ballPos.z - 12.0f}
+            : lerp3(actor.homePosition, football_.ballPos, 0.45f);
+        Vec3 diff = target - actor.position;
+        float d = length(diff);
+        if (d > 0.5f) {
+            actor.position = actor.position + (diff / d) * 4.2f * dt;
+            actor.yawRad = std::atan2(diff.x, diff.z);
+        }
+        if (actor.team != 2 && length(football_.ballPos - actor.position) < 1.6f) {
+            float dirX = (actor.team == 0) ? 1.0f : -1.0f;
+            football_.ballVel = {dirX * 14.0f, 0.0f, (nextRand01() - 0.5f) * 8.0f};
+        }
+    }
+}
+
+void DriveVerseGame::stepTrain(float dt) {
+    train_.position.x += train_.speedMps * dt;
+    if (train_.position.x > 620.0f) {
+        train_.position.x = -620.0f;
+    }
+}
+
+void DriveVerseGame::stepPolice(float dt) {
+    if (police_.wantedStars <= 0 || police_.patrolVehicleIndex < 0) return;
+    VehicleInstance& patrol = vehicles_[static_cast<size_t>(police_.patrolVehicleIndex)];
+    Vec3 toPlayer = player_.position - patrol.position;
+    float dist = length(toPlayer);
+    patrol.yawRad = std::atan2(toPlayer.x, toPlayer.z);
+    patrol.aiTargetSpeedKmh = 180.0f;
+    if (dist < 6.0f && player_.activeVehicleIndex >= 0 &&
+        vehicles_[static_cast<size_t>(player_.activeVehicleIndex)].speedKmh < 12.0f) {
+        police_.chaseTimerSec += dt;
+        if (police_.chaseTimerSec > 2.5f) {
+            police_.playerArrested = true;
+            police_.wantedStars = 0;
+            economy_.cashInr = std::max(0.0, economy_.cashInr - 5000.0);
+        }
+    } else {
+        police_.chaseTimerSec = 0.0f;
+    }
+}
+
+void DriveVerseGame::stepPetrolStationAndMorningTanker(float dt) {
+    // Morning Petrol Tanker Auto-Refill at 06:00 AM daily
+    if (timeOfDayHours_ >= 6.0f && timeOfDayHours_ < 7.0f &&
+        !petrolStation_.tankerArrivedToday && petrolStation_.lastRefillDay != currentDay_) {
+        petrolStation_.undergroundTankLiters = petrolStation_.maxTankLiters;
+        petrolStation_.tankerArrivedToday = true;
+        petrolStation_.lastRefillDay = currentDay_;
+    }
+    if (petrolStation_.attendantFueling) {
+        petrolStation_.nozzleAnimProgress += dt * 0.5f;
+        if (petrolStation_.nozzleAnimProgress >= 1.0f) {
+            petrolStation_.attendantFueling = false;
+            petrolStation_.nozzleAnimProgress = 0.0f;
+        }
+    }
+}
+
+void DriveVerseGame::stepStockMarketTick(float dt) {
+    stockTickAccum_ += dt;
+    if (stockTickAccum_ < 1.0f) return;
+    stockTickAccum_ -= 1.0f;
+    for (auto& t : stockMarket_) {
+        float pct = (nextRand01() - 0.495f) * t.volatility;
+        t.currentPrice = std::max(15.0f, t.currentPrice * (1.0f + pct));
+    }
+}
+
+// ============================================================================
+// Render Packet Builder for Vulkan 1.1 Pipeline
+// ============================================================================
+void DriveVerseGame::setGraphicsPreset(GraphicsPreset preset) {
+    graphics_.preset = preset;
+    switch (preset) {
+        case GraphicsPreset::Low:
+            graphics_.textureResolution = 1024;
+            graphics_.shadowMapResolution = 1024;
+            graphics_.msaaSamples = 1;
+            graphics_.maxAnisotropy = 4.0f;
+            graphics_.renderScale = 0.85f;
+            graphics_.clearcoatEnabled = false;
+            graphics_.proceduralMicroNormals4K = false;
+            break;
+        case GraphicsPreset::Medium:
+            graphics_.textureResolution = 2048;
+            graphics_.shadowMapResolution = 2048;
+            graphics_.msaaSamples = 2;
+            graphics_.maxAnisotropy = 8.0f;
+            graphics_.renderScale = 1.0f;
+            graphics_.clearcoatEnabled = true;
+            graphics_.proceduralMicroNormals4K = true;
+            break;
+        case GraphicsPreset::High:
+            graphics_.textureResolution = 2048;
+            graphics_.shadowMapResolution = 4096;
+            graphics_.msaaSamples = 4;
+            graphics_.maxAnisotropy = 16.0f;
+            graphics_.renderScale = 1.25f;
+            graphics_.clearcoatEnabled = true;
+            graphics_.proceduralMicroNormals4K = true;
+            break;
+        case GraphicsPreset::Ultra4K:
+            graphics_.textureResolution = 4096;
+            graphics_.shadowMapResolution = 4096;
+            graphics_.msaaSamples = 4;
+            graphics_.maxAnisotropy = 16.0f;
+            graphics_.renderScale = 1.5f;
+            graphics_.clearcoatEnabled = true;
+            graphics_.proceduralMicroNormals4K = true;
+            break;
+    }
+}
+
+void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const {
+    outBoxes.clear();
+    outBoxes.reserve(staticMeshes_.size() + vehicles_.size() * 11 + npcs_.size() + 40);
+
+    // 1. Static 4K world (352 meshes with per-surface 4K PBR material types)
+    for (const auto& m : staticMeshes_) {
+        outBoxes.push_back({m.position, m.scale, m.yawRad, m.albedo,
+                            m.roughness, m.metallic, 0.0f, m.windStrength,
+                            m.materialType, 0.0f});
+    }
+
+    // 2. All 33 vehicles with 4K multi-part detail: clearcoat body, tinted glass cabin,
+    //    chrome front grille, 4 rubber/alloy wheels, headlights, brake lights & articulated doors
+    const float cc = graphics_.clearcoatEnabled ? 0.95f : 0.0f;
+    for (const auto& v : vehicles_) {
+        const VehicleSpec& spec = catalog_[v.specIndex];
+        float cy = std::cos(v.yawRad);
+        float sy = std::sin(v.yawRad);
+        auto toWorld = [&](Vec3 local) -> Vec3 {
+            return {
+                v.position.x + local.x * cy + local.z * sy,
+                v.position.y + local.y,
+                v.position.z - local.x * sy + local.z * cy
+            };
+        };
+
+        // Lower clearcoat chassis body
+        outBoxes.push_back({
+            toWorld({0.0f, spec.dimensions.y * 0.36f + 0.18f, 0.0f}),
+            {spec.dimensions.x, spec.dimensions.y * 0.56f, spec.dimensions.z},
+            v.yawRad, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
+            MaterialType4K::CarClearcoat4K, cc
+        });
+        // Upper tinted glass greenhouse / cabin
+        outBoxes.push_back({
+            toWorld({0.0f, spec.dimensions.y * 0.78f, -spec.dimensions.z * 0.06f}),
+            {spec.dimensions.x * 0.84f, spec.dimensions.y * 0.36f, spec.dimensions.z * 0.54f},
+            v.yawRad, {0.14f, 0.20f, 0.28f}, 0.06f, 0.80f, 0.0f, 0.0f,
+            MaterialType4K::GlassSkyscraper4K, cc
+        });
+        // Chrome front grille
+        outBoxes.push_back({
+            toWorld({0.0f, spec.dimensions.y * 0.32f, spec.dimensions.z * 0.505f}),
+            {spec.dimensions.x * 0.58f, spec.dimensions.y * 0.20f, 0.08f},
+            v.yawRad, {0.82f, 0.84f, 0.88f}, 0.14f, 0.95f, 0.0f, 0.0f,
+            MaterialType4K::ChromeMetal4K, 0.0f
+        });
+
+        // 4 Independent rubber-tread wheels + alloy rims
+        float wx = spec.dimensions.x * 0.48f;
+        float wz = spec.dimensions.z * 0.31f;
+        const Vec3 wheelOffsets[4] = {
+            { wx, 0.34f,  wz}, {-wx, 0.34f,  wz},
+            { wx, 0.34f, -wz}, {-wx, 0.34f, -wz}
+        };
+        for (int w = 0; w < 4; ++w) {
+            float steerYaw = v.yawRad + ((w < 2) ? v.steerAngleRad : 0.0f);
+            outBoxes.push_back({
+                toWorld(wheelOffsets[w]),
+                {0.26f, 0.68f, 0.68f}, steerYaw,
+                {0.18f, 0.18f, 0.20f}, 0.76f, 0.12f, 0.0f, 0.0f,
+                MaterialType4K::RubberTire4K, 0.0f
+            });
+        }
+
+        // Front Left & Right articulated doors (visible swing when Hand-IK opens them)
+        for (int d = 0; d < 2; ++d) {
+            const DoorState& ds = v.doors[static_cast<size_t>(d)];
+            float swing = ds.openAmount * ds.maxAngleRad * (ds.isRightSide ? -1.0f : 1.0f);
+            Vec3 handlePos = computeDoorHandleWorldPos(v, d);
+            outBoxes.push_back({
+                handlePos,
+                {0.10f, spec.dimensions.y * 0.42f, 0.96f},
+                v.yawRad + swing, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
+                MaterialType4K::CarClearcoat4K, cc
+            });
+        }
+
+        // Emissive LED Headlights & Brake Lights
+        if (v.headlightsOn) {
+            outBoxes.push_back({
+                toWorld({0.0f, spec.dimensions.y * 0.38f, spec.dimensions.z * 0.51f}),
+                {spec.dimensions.x * 0.76f, 0.18f, 0.10f},
+                v.yawRad, {1.0f, 0.98f, 0.90f}, 0.1f, 0.0f, 8.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            });
+        }
+        if (v.brakeLightsOn) {
+            outBoxes.push_back({
+                toWorld({0.0f, spec.dimensions.y * 0.40f, -spec.dimensions.z * 0.51f}),
+                {spec.dimensions.x * 0.78f, 0.16f, 0.10f},
+                v.yawRad, {1.0f, 0.08f, 0.06f}, 0.1f, 0.0f, 7.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            });
+        }
+    }
+
+    // 3. 24 Walking NPCs
+    for (const auto& n : npcs_) {
+        outBoxes.push_back({n.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
+                            n.yawRad, n.shirtColor, 0.78f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+    }
+
+    // 4. 5v5 Football players + Referee + Ball
+    for (const auto& a : football_.actors) {
+        Vec3 col = (a.team == 0) ? Vec3{0.10f, 0.35f, 0.92f}
+                 : (a.team == 1) ? Vec3{0.90f, 0.14f, 0.14f}
+                                 : Vec3{0.95f, 0.90f, 0.15f};
+        outBoxes.push_back({a.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
+                            a.yawRad, col, 0.75f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+    }
+    outBoxes.push_back({football_.ballPos, {0.48f, 0.48f, 0.48f}, 0.0f,
+                        {0.98f, 0.98f, 0.98f}, 0.35f, 0.0f, 0.0f, 0.0f,
+                        MaterialType4K::SkinFabric4K, 0.0f});
+
+    // 5. WAP-7 Express Train (Locomotive + 6 coaches)
+    for (int c = 0; c <= train_.coachCount; ++c) {
+        Vec3 pos = train_.position - Vec3{static_cast<float>(c) * 23.0f, 0.0f, 0.0f};
+        Vec3 col = (c == 0) ? Vec3{0.92f, 0.92f, 0.94f} : Vec3{0.14f, 0.36f, 0.78f};
+        outBoxes.push_back({pos, {21.5f, 3.6f, 3.2f}, 0.0f, col, 0.28f, 0.55f, 0.0f, 0.0f,
+                            MaterialType4K::CarClearcoat4K, 0.5f});
+    }
+
+    // 6. Player + Active 2-Bone Hand-IK Arm Segments
+    if (player_.activeVehicleIndex < 0) {
+        outBoxes.push_back({player_.position + Vec3{0.0f, 0.92f, 0.0f}, {0.55f, 1.84f, 0.42f},
+                            player_.yawRad, {0.16f, 0.62f, 0.88f}, 0.7f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        if (player_.handIK.phase != HandIKPhase::Idle) {
+            const auto& pose = player_.handIK.currentPose;
+            Vec3 upperMid = lerp3(pose.shoulderPos, pose.elbowPos, 0.5f);
+            Vec3 lowerMid = lerp3(pose.elbowPos, pose.handPos, 0.5f);
+            outBoxes.push_back({upperMid, {0.10f, 0.10f, player_.handIK.upperArmLen}, 0.0f,
+                                {0.88f, 0.70f, 0.56f}, 0.7f, 0.0f, 0.0f, 0.0f,
+                                MaterialType4K::SkinFabric4K, 0.0f});
+            outBoxes.push_back({lowerMid, {0.09f, 0.09f, player_.handIK.forearmLen}, 0.0f,
+                                {0.88f, 0.70f, 0.56f}, 0.7f, 0.0f, 0.0f, 0.0f,
+                                MaterialType4K::SkinFabric4K, 0.0f});
+        }
+    }
+}
+
+void DriveVerseGame::computeCameraMatrices(
+    float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const {
+    float yaw = player_.yawRad + player_.cameraYawOffset;
+    if (player_.cameraMode == CameraMode::FirstPersonCockpit) {
+        outCamPos = player_.position + Vec3{0.0f, 1.48f, 0.0f};
+        Vec3 target = outCamPos + Vec3{std::sin(yaw), -std::sin(player_.cameraPitchRad) * 0.4f, std::cos(yaw)};
+        outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
+    } else {
+        float dist = (player_.activeVehicleIndex >= 0) ? 9.5f : 5.2f;
+        float height = (player_.activeVehicleIndex >= 0) ? 3.8f : 2.4f;
+        outCamPos = player_.position + Vec3{-std::sin(yaw) * dist, height, -std::cos(yaw) * dist};
+        Vec3 target = player_.position + Vec3{0.0f, 1.3f, 0.0f};
+        outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
+    }
+    outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.15f, 1500.0f);
+}
+
+size_t DriveVerseGame::totalDynamicEntities() const {
+    // 33 vehicles + 24 NPCs + 11 football actors + 1 ball + 7 train cars + 1 player + 18 traffic/world dynamic slots
+    return vehicles_.size() + npcs_.size() + football_.actors.size() + 1 +
+           static_cast<size_t>(train_.coachCount + 1) + 1;
+}
+
+size_t DriveVerseGame::totalStockHistoryDataPoints() const {
+    size_t total = 0;
+    for (const auto& t : stockMarket_) {
+        total += t.tenYearDailyHistory.size();
+    }
+    return total;
+}
+
+}  // namespace driveverse

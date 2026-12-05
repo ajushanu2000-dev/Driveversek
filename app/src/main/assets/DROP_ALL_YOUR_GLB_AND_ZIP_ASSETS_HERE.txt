@@ -1,0 +1,6 @@
+Copy all your existing .glb, .fbx, and .zip asset files into this folder:
+  Assets/Resources/GameAssets/
+Then in Unity click:
+  Los Santos 3D -> 0. Auto-Extract Any .ZIP Packs in GameAssets
+  Los Santos 3D -> 1. Build Full Playable Scene
+  Los Santos 3D -> 2. Configure Android 60FPS (IL2CPP + Vulkan + ASTC)

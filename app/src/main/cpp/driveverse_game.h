@@ -1,0 +1,489 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace driveverse {
+
+// ============================================================================
+// Core 3D Math (Header-only, zero external dependencies)
+// ============================================================================
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+
+    Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    Vec3 operator/(float s) const { return {x / s, y / s, z / s}; }
+};
+
+inline float dot(const Vec3& a, const Vec3& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+inline Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    };
+}
+
+inline float length(const Vec3& v) {
+    return std::sqrt(dot(v, v));
+}
+
+inline Vec3 normalize(const Vec3& v) {
+    float len = length(v);
+    if (len < 1e-6f) return {0.0f, 1.0f, 0.0f};
+    return v / len;
+}
+
+inline float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+inline float lerpf(float a, float b, float t) {
+    return a + (b - a) * clampf(t, 0.0f, 1.0f);
+}
+
+inline Vec3 lerp3(const Vec3& a, const Vec3& b, float t) {
+    return a + (b - a) * clampf(t, 0.0f, 1.0f);
+}
+
+struct Mat4 {
+    float m[16] = {
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+    };
+
+    static Mat4 identity() { return Mat4{}; }
+    static Mat4 perspective(float fovYRad, float aspect, float zNear, float zFar);
+    static Mat4 lookAt(const Vec3& eye, const Vec3& center, const Vec3& up);
+    static Mat4 translateRotateScale(const Vec3& pos, float yawRad, const Vec3& scale);
+    Mat4 operator*(const Mat4& rhs) const;
+};
+
+// ============================================================================
+// 4K Ultra Graphics & PBR Material System
+// ============================================================================
+enum class GraphicsPreset : uint8_t {
+    Low,
+    Medium,
+    High,
+    Ultra4K
+};
+
+struct GraphicsQualityConfig {
+    GraphicsPreset preset = GraphicsPreset::Ultra4K;
+    uint32_t textureResolution = 4096;      // 4K PBR albedo/normal/roughness maps
+    uint32_t shadowMapResolution = 4096;    // 4K crisp cascaded shadow map
+    uint32_t msaaSamples = 4;               // 4x MSAA anti-aliasing
+    float maxAnisotropy = 16.0f;            // 16x anisotropic texture filtering
+    float renderScale = 1.5f;               // High-DPI 4K supersampling
+    bool clearcoatEnabled = true;           // Automotive dual-layer clearcoat
+    bool proceduralMicroNormals4K = true;   // 4K world-space micro-detail normals
+    bool atmosphericFogEnabled = true;
+};
+
+enum class MaterialType4K : uint8_t {
+    Asphalt4K = 0,
+    GlassSkyscraper4K = 1,
+    CarClearcoat4K = 2,
+    TurfGrass4K = 3,
+    CathedralStone4K = 4,
+    VoxelBlock4K = 5,
+    FoliageBark4K = 6,
+    ChromeMetal4K = 7,
+    RubberTire4K = 8,
+    SkinFabric4K = 9
+};
+
+// ============================================================================
+// Rendering Primitives & Lights
+// ============================================================================
+enum class MeshKind : uint8_t {
+    Road,
+    RoadLine,
+    Building,
+    PetrolStation,
+    Landmark,
+    Bridge,
+    VoxelTower,
+    Cathedral,
+    StadiumWall,
+    StadiumTurf,
+    Goalpost,
+    ForestTree,
+    ForestGrassPatch,
+    CupmarkedStone,
+    RailwayTrack,
+    Runway,
+    Aircraft,
+    VehicleBody,
+    VehicleDoor,
+    VehicleWheel,
+    Character,
+    ArmSegment,
+    TrainCar,
+    Football,
+    LightPole
+};
+
+struct StaticMesh {
+    uint32_t id = 0;
+    std::string name;
+    std::string zone;
+    MeshKind kind = MeshKind::Building;
+    MaterialType4K materialType = MaterialType4K::GlassSkyscraper4K;
+    Vec3 position;
+    Vec3 scale{1.0f, 1.0f, 1.0f};
+    float yawRad = 0.0f;
+    Vec3 albedo{0.7f, 0.7f, 0.7f};
+    float roughness = 0.6f;
+    float metallic = 0.1f;
+    float windStrength = 0.0f;
+};
+
+struct PointLight {
+    std::string label;
+    Vec3 position;
+    Vec3 color{1.0f, 0.92f, 0.78f};
+    float intensity = 10.0f;
+    float radius = 35.0f;
+    bool activeAtNightOnly = true;
+};
+
+struct RenderBoxInstance {
+    Vec3 position;
+    Vec3 scale;
+    float yawRad = 0.0f;
+    Vec3 albedo;
+    float roughness = 0.5f;
+    float metallic = 0.1f;
+    float emissive = 0.0f;
+    float windStrength = 0.0f;
+    MaterialType4K materialType = MaterialType4K::Asphalt4K;
+    float clearcoat = 0.0f;
+};
+
+// ============================================================================
+// Vehicles, Automatic Transmission & 2-Bone Analytical Hand-IK Door System
+// ============================================================================
+enum class VehicleCategory : uint8_t {
+    SupercarSports,
+    SuvMpvPickup,
+    CityTaxiBusBikeEmergency
+};
+
+enum class DoorMechanism : uint8_t {
+    StandardHinged,
+    ScissorUpward,      // Lamborghini Aventador
+    SlidingRear,        // Toyota Alphard 2025
+    CoachPneumatic,     // Laksana SR2 Coach Bus
+    OpenSide,           // Indian Auto-Rickshaw
+    NoneMotorcycle      // Kawasaki Ninja ZX-10R
+};
+
+enum class DriveSide : uint8_t {
+    RHD,
+    LHD,
+    Center
+};
+
+struct VehicleSpec {
+    std::string id;
+    std::string displayName;
+    std::string assetFile;
+    VehicleCategory category = VehicleCategory::CityTaxiBusBikeEmergency;
+    DoorMechanism doorMechanism = DoorMechanism::StandardHinged;
+    DriveSide driveSide = DriveSide::RHD;
+    float topSpeedKmh = 180.0f;
+    int gearCount = 6;
+    float shiftCutSeconds = 0.34f;
+    float accelMps2 = 6.5f;
+    float brakeMps2 = 12.0f;
+    float idleRpm = 850.0f;
+    float redlineRpm = 6800.0f;
+    Vec3 dimensions{1.9f, 1.5f, 4.4f};
+    Vec3 color{0.8f, 0.15f, 0.15f};
+    int priceInr = 1200000;
+    bool isPolice = false;
+    bool isEmergency = false;
+    bool isTaxi = false;
+};
+
+struct DoorState {
+    float openAmount = 0.0f;
+    float targetOpen = 0.0f;
+    Vec3 localHingeOffset;
+    Vec3 localHandleOffset;
+    float maxAngleRad = 1.18f;
+    bool isRightSide = true;
+};
+
+enum class HandIKPhase : uint8_t {
+    Idle,
+    ReachingHandle,
+    MovingDoor,
+    Retracting
+};
+
+struct TwoBoneIKResult {
+    Vec3 shoulderPos;
+    Vec3 elbowPos;
+    Vec3 handPos;
+    float reachError = 0.0f;
+    bool targetReached = false;
+};
+
+struct HandIKController {
+    HandIKPhase phase = HandIKPhase::Idle;
+    int targetVehicleIndex = -1;
+    int targetDoorIndex = 0;
+    bool openingDoor = true;
+    float phaseProgress = 0.0f;
+    float upperArmLen = 0.34f;
+    float forearmLen = 0.32f;
+    TwoBoneIKResult currentPose;
+};
+
+struct VehicleInstance {
+    int specIndex = 0;
+    std::string plateNumber;
+    bool rtoRegistered = false;
+    Vec3 position;
+    Vec3 velocity;
+    float yawRad = 0.0f;
+    float steerAngleRad = 0.0f;
+    float wheelSpinRad = 0.0f;
+    float speedKmh = 0.0f;
+
+    int currentGear = 1;
+    float engineRpm = 850.0f;
+    float shiftTimer = 0.0f;
+    bool inShiftDip = false;
+    float lastShiftSpeedDropKmh = 0.0f;
+
+    bool headlightsOn = false;
+    bool brakeLightsOn = false;
+    bool hazardLightsOn = false;
+    bool cabinLightOn = false;
+    float fuelPercent = 85.0f;
+    float health = 100.0f;
+
+    std::array<DoorState, 5> doors;
+
+    bool isPlayerControlled = false;
+    bool isTrafficAI = true;
+    int aiLaneIndex = 0;
+    float aiTargetSpeedKmh = 45.0f;
+    bool offeringLift = false;
+};
+
+// ============================================================================
+// NPCs, Football 5v5, Train, Police, Economy & 130,000+ 10-Year Stock Market
+// ============================================================================
+struct WalkingNPC {
+    uint32_t id = 0;
+    std::string name;
+    Vec3 position;
+    float yawRad = 0.0f;
+    float walkSpeed = 1.4f;
+    float walkPhase = 0.0f;
+    Vec3 patrolMin;
+    Vec3 patrolMax;
+    Vec3 shirtColor{0.2f, 0.5f, 0.8f};
+};
+
+struct FootballPlayer {
+    std::string name;
+    int team = 0;
+    Vec3 position;
+    Vec3 homePosition;
+    float yawRad = 0.0f;
+};
+
+struct FootballMatchState {
+    std::vector<FootballPlayer> actors;
+    Vec3 ballPos{340.0f, 0.35f, -220.0f};
+    Vec3 ballVel{4.0f, 0.0f, 2.5f};
+    int scoreBlue = 0;
+    int scoreRed = 0;
+    float matchClockSec = 0.0f;
+};
+
+struct ExpressTrainState {
+    std::string locomotive = "WAP-7 Express";
+    Vec3 position{-600.0f, 1.8f, 420.0f};
+    float speedMps = 28.0f;
+    int coachCount = 6;
+};
+
+struct PoliceSystem {
+    int wantedStars = 0;
+    float chaseTimerSec = 0.0f;
+    bool playerArrested = false;
+    int patrolVehicleIndex = -1;
+};
+
+struct PetrolStationState {
+    Vec3 stationPos{80.0f, 0.0f, 40.0f};
+    float undergroundTankLiters = 18500.0f;
+    float maxTankLiters = 25000.0f;
+    bool tankerArrivedToday = false;
+    int lastRefillDay = -1;
+    bool attendantFueling = false;
+    float nozzleAnimProgress = 0.0f;
+};
+
+struct StockTicker {
+    std::string symbol;
+    std::string companyName;
+    float currentPrice = 100.0f;
+    float openPrice = 100.0f;
+    float volatility = 0.02f;
+    int sharesOwned = 0;
+    std::vector<float> tenYearDailyHistory;
+};
+
+struct BankLoanState {
+    double cashInr = 2500000.0;
+    double loanBalanceInr = 0.0;
+    double annualInterestRate = 0.095;
+    int registeredVehiclesCount = 0;
+};
+
+// ============================================================================
+// Player & Input Controls
+// ============================================================================
+enum class CameraMode : uint8_t {
+    ThirdPersonChase,
+    FirstPersonCockpit,
+    FreeOrbit
+};
+
+struct InputState {
+    float moveForward = 0.0f;
+    float moveRight = 0.0f;
+    float lookDeltaX = 0.0f;
+    float lookDeltaY = 0.0f;
+    bool interactEnterExit = false;
+    bool triggerHandIKDoor = false;
+    bool toggleLights = false;
+    bool cycleCamera = false;
+    bool askForLift = false;
+};
+
+struct PlayerState {
+    Vec3 position{12.0f, 0.0f, 12.0f};
+    float yawRad = 0.0f;
+    float cameraYawOffset = 0.0f;
+    float cameraPitchRad = 0.25f;
+    CameraMode cameraMode = CameraMode::ThirdPersonChase;
+    int activeVehicleIndex = -1;
+    HandIKController handIK;
+};
+
+// ============================================================================
+// Main DriveVerse Game Engine
+// ============================================================================
+class DriveVerseGame {
+public:
+    DriveVerseGame();
+
+    void initializeWorld();
+    void update(float dt, const InputState& input);
+
+    static TwoBoneIKResult solveTwoBoneHandIK(
+        const Vec3& shoulder,
+        const Vec3& target,
+        const Vec3& poleHint,
+        float upperLen,
+        float lowerLen);
+
+    Vec3 computeDoorHandleWorldPos(const VehicleInstance& veh, int doorIdx) const;
+    bool triggerNearestDoorHandIK();
+    bool enterOrExitNearestVehicle();
+    bool askForLift();
+    bool refuelPlayerVehicle(float liters);
+    bool registerVehicleAtRTO(int vehicleIndex);
+    bool takeBankLoan(double amountInr);
+    bool buyStock(size_t tickerIdx, int shares);
+    bool sellStock(size_t tickerIdx, int shares);
+
+    void setGraphicsPreset(GraphicsPreset preset);
+    const GraphicsQualityConfig& graphicsConfig() const { return graphics_; }
+
+    void buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const;
+    void computeCameraMatrices(float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const;
+
+    const std::vector<VehicleSpec>& vehicleCatalog() const { return catalog_; }
+    const std::vector<VehicleInstance>& vehicles() const { return vehicles_; }
+    std::vector<VehicleInstance>& vehiclesMutable() { return vehicles_; }
+    const std::vector<StaticMesh>& staticMeshes() const { return staticMeshes_; }
+    const std::vector<PointLight>& lights() const { return lights_; }
+    const std::vector<WalkingNPC>& npcs() const { return npcs_; }
+    const FootballMatchState& football() const { return football_; }
+    const ExpressTrainState& train() const { return train_; }
+    const PoliceSystem& police() const { return police_; }
+    const PetrolStationState& petrolStation() const { return petrolStation_; }
+    const std::vector<StockTicker>& stockMarket() const { return stockMarket_; }
+    const BankLoanState& economy() const { return economy_; }
+    const PlayerState& player() const { return player_; }
+    PlayerState& playerMutable() { return player_; }
+
+    size_t totalDynamicEntities() const;
+    size_t totalStockHistoryDataPoints() const;
+    float timeOfDayHours() const { return timeOfDayHours_; }
+    int currentDay() const { return currentDay_; }
+    void setTimeOfDayHours(float h) { timeOfDayHours_ = h; }
+
+private:
+    void buildVehicleCatalog();
+    void buildStaticCityWorld();
+    void buildLights();
+    void spawnVehicles();
+    void spawnNPCsAndFootball();
+    void buildTenYearStockMarket();
+
+    void stepVehicleTransmission(VehicleInstance& veh, float throttle, float dt);
+    void stepVehiclesAndCollisions(float dt, const InputState& input);
+    void stepHandIKDoor(float dt);
+    void stepNPCs(float dt);
+    void stepFootball(float dt);
+    void stepTrain(float dt);
+    void stepPolice(float dt);
+    void stepPetrolStationAndMorningTanker(float dt);
+    void stepStockMarketTick(float dt);
+
+    std::vector<VehicleSpec> catalog_;
+    std::vector<VehicleInstance> vehicles_;
+    std::vector<StaticMesh> staticMeshes_;
+    std::vector<PointLight> lights_;
+    std::vector<WalkingNPC> npcs_;
+    FootballMatchState football_;
+    ExpressTrainState train_;
+    PoliceSystem police_;
+    PetrolStationState petrolStation_;
+    std::vector<StockTicker> stockMarket_;
+    BankLoanState economy_;
+    PlayerState player_;
+    GraphicsQualityConfig graphics_;
+
+    float timeOfDayHours_ = 9.5f;
+    int currentDay_ = 1;
+    float stockTickAccum_ = 0.0f;
+    uint64_t rngState_ = 0x5EED12349876ULL;
+
+    float nextRand01();
+};
+
+}  // namespace driveverse
