@@ -38,3 +38,127 @@ android {
         }
     }
 }
+
+// Prepare model packs before Android's asset-merging tasks. Keep original
+// archives and .dat files intact; extracted/renamed models are additional files.
+def prepareAndroidAssets = tasks.register('prepareAndroidAssets') {
+    group = 'build setup'
+    description = 'Extract ZIP/GLB assets and convert OBJ/FBX models when possible.'
+
+    doLast {
+        File assetsRoot = file('src/main/assets')
+        if (!assetsRoot.isDirectory()) {
+            logger.lifecycle("No Android assets directory at ${assetsRoot}; skipping model preparation")
+            return
+        }
+
+        // Safe ZIP extraction, including ZIP files nested inside other packs.
+        Set<String> processed = new HashSet<>()
+        List<File> pending = []
+        fileTree(assetsRoot).matching { include '**/*.zip' }.files.sort { it.path }.each { pending.add(it) }
+        while (!pending.isEmpty()) {
+            File pack = pending.remove(0)
+            if (!processed.add(pack.canonicalPath)) continue
+            try {
+                java.util.zip.ZipFile zip = new java.util.zip.ZipFile(pack)
+                try {
+                    zip.entries().each { entry ->
+                        String normalized = entry.name.replace('\\', '/')
+                        java.nio.file.Path relative = java.nio.file.Paths.get(normalized).normalize()
+                        if (relative.isAbsolute() || relative.startsWith('..')) {
+                            logger.warn("Skipping unsafe ZIP entry ${entry.name} in ${pack.name}")
+                            return
+                        }
+                        File target = new File(pack.parentFile, relative.toString()).canonicalFile
+                        if (target != assetsRoot.canonicalFile && !target.toPath().startsWith(assetsRoot.canonicalFile.toPath())) {
+                            logger.warn("Skipping ZIP entry outside assets directory: ${entry.name}")
+                            return
+                        }
+                        if (entry.isDirectory()) {
+                            target.mkdirs()
+                        } else {
+                            target.parentFile.mkdirs()
+                            zip.getInputStream(entry).withCloseable { input ->
+                                target.withOutputStream { output -> input.transferTo(output) }
+                            }
+                            if (target.name.toLowerCase(Locale.ROOT).endsWith('.zip')) pending.add(target)
+                        }
+                    }
+                } finally {
+                    zip.close()
+                }
+            } catch (Exception error) {
+                logger.warn("Unable to extract ${pack}: ${error.message}")
+            }
+        }
+
+        // Read actual file magic rather than trusting .dat suffixes.
+        fileTree(assetsRoot).matching { include '**/*.dat' }.files.each { dataFile ->
+            byte[] magic = new byte[4]
+            dataFile.withInputStream { input -> input.read(magic) }
+            if (new String(magic, 0, 4, 'US-ASCII') == 'glTF') {
+                File glb = new File(dataFile.parentFile, dataFile.name.replaceFirst(/(?i)\.dat$/, '.glb'))
+                if (!glb.exists()) java.nio.file.Files.copy(dataFile.toPath(), glb.toPath())
+                logger.lifecycle("Staged GLB payload ${dataFile.name} -> ${glb.name}")
+            } else if (magic[0] == (byte) 'P' && magic[1] == (byte) 'K') {
+                try {
+                    java.util.zip.ZipFile zip = new java.util.zip.ZipFile(dataFile)
+                    try {
+                        zip.entries().each { entry ->
+                            String normalized = entry.name.replace('\\', '/')
+                            java.nio.file.Path relative = java.nio.file.Paths.get(normalized).normalize()
+                            if (entry.isDirectory() || relative.isAbsolute() || relative.startsWith('..')) return
+                            File target = new File(dataFile.parentFile, relative.toString()).canonicalFile
+                            if (!target.toPath().startsWith(assetsRoot.canonicalFile.toPath())) return
+                            target.parentFile.mkdirs()
+                            zip.getInputStream(entry).withCloseable { input ->
+                                target.withOutputStream { output -> input.transferTo(output) }
+                            }
+                            if (!target.name.contains('.')) {
+                                byte[] head = new byte[4]
+                                target.withInputStream { input -> input.read(head) }
+                                if (new String(head, 0, 4, 'US-ASCII') == 'glTF') {
+                                    File renamed = new File(target.parentFile, "${dataFile.name.replaceFirst(/(?i)\.dat$/, '')}.glb")
+                                    if (!renamed.exists()) java.nio.file.Files.copy(target.toPath(), renamed.toPath())
+                                }
+                            }
+                        }
+                    } finally {
+                        zip.close()
+                    }
+                } catch (Exception error) {
+                    logger.warn("Invalid ZIP payload in ${dataFile}: ${error.message}")
+                }
+            }
+        }
+
+        // Export supported interchange formats when a converter is installed.
+        fileTree(assetsRoot).matching { include '**/*.fbx', '**/*.obj' }.files.each { model ->
+            File output = new File(model.parentFile, model.name.replaceFirst(/(?i)\.(fbx|obj)$/, '.glb'))
+            if (output.exists() && output.lastModified() >= model.lastModified()) return
+            boolean converted = false
+            if (exec { executable 'sh'; args '-c', 'command -v assimp >/dev/null 2>&1' }.exitValue == 0) {
+                try {
+                    exec { executable 'assimp'; args 'export', model.absolutePath, output.absolutePath, '-f', 'glb2' }
+                    converted = output.isFile()
+                } catch (Exception error) {
+                    logger.warn("Assimp conversion failed for ${model.name}: ${error.message}")
+                }
+            }
+            if (!converted && exec { executable 'sh'; args '-c', 'command -v blender >/dev/null 2>&1' }.exitValue == 0) {
+                String script = "import bpy,sys; src,dst=sys.argv[-2:]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.fbx(filepath=src) if src.lower().endswith('.fbx') else bpy.ops.wm.obj_import(filepath=src); bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB')"
+                try {
+                    exec { executable 'blender'; args '--background', '--python-expr', script, '--', model.absolutePath, output.absolutePath }
+                    converted = output.isFile()
+                } catch (Exception error) {
+                    logger.warn("Blender conversion failed for ${model.name}: ${error.message}")
+                }
+            }
+            if (!converted) logger.lifecycle("No Assimp/Blender converter found for ${model.name}; keeping source model")
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(prepareAndroidAssets)
+}
