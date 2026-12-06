@@ -470,7 +470,6 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
     pres.waitSemaphoreCount = 1;
     pres.pWaitSemaphores = &renderFinishedSem_;
     pres.swapchainCount = 1;
-    pres.pSwapchainCount = 1;
     pres.pSwapchains = &swapchain_;
     pres.pImageIndices = &imgIdx;
     vkQueuePresentKHR(graphicsQueue_, &pres);
