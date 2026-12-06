@@ -46,6 +46,183 @@ const Vertex3D kUnitCubeVertices[36] = {
     {{-0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f, 0.5f},{0,-1,0}},
     {{-0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f, 0.5f},{0,-1,0}}, {{-0.5f,-0.5f, 0.5f},{0,-1,0}},
 };
+
+uint8_t hudGlyphRow(char ch, int row) {
+    static constexpr uint8_t kGlyphs[26][5] = {
+        {2,5,7,5,5}, {6,5,6,5,6}, {3,4,4,4,3}, {6,5,5,5,6}, {7,4,6,4,7},
+        {7,4,6,4,4}, {3,4,5,5,3}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,2},
+        {5,5,6,5,5}, {4,4,4,4,7}, {5,7,7,5,5}, {5,7,7,7,5}, {2,5,5,5,2},
+        {6,5,6,4,4}, {2,5,5,7,3}, {6,5,6,5,5}, {3,4,2,1,6}, {7,2,2,2,2},
+        {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5}, {5,5,2,2,2},
+        {7,1,2,4,7}
+    };
+    if (ch >= 'A' && ch <= 'Z') return kGlyphs[ch - 'A'][row];
+    if (ch == '-') return row == 2 ? 7 : 0;
+    return 0;
+}
+
+void appendHudTriangle(std::vector<Vertex3D>& vertices, float x0, float y0,
+                       float x1, float y1, float x2, float y2) {
+    vertices.push_back({{x0, y0, 0.0f}, {0.0f, 0.0f, 1.0f}});
+    vertices.push_back({{x1, y1, 0.0f}, {0.0f, 0.0f, 1.0f}});
+    vertices.push_back({{x2, y2, 0.0f}, {0.0f, 0.0f, 1.0f}});
+}
+
+void appendHudQuad(std::vector<Vertex3D>& vertices, float x0, float y0, float x1, float y1) {
+    const Vertex3D topLeft{{x0, y0, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    const Vertex3D topRight{{x1, y0, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    const Vertex3D bottomRight{{x1, y1, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    const Vertex3D bottomLeft{{x0, y1, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    vertices.insert(vertices.end(), {topLeft, topRight, bottomRight,
+                                     topLeft, bottomRight, bottomLeft});
+}
+
+void appendHudRectPixels(std::vector<Vertex3D>& vertices, VkExtent2D extent,
+                        float centerX, float centerY, float width, float height) {
+    const float halfWidth = width / static_cast<float>(extent.width);
+    const float halfHeight = height / static_cast<float>(extent.height);
+    appendHudQuad(vertices, (centerX - halfWidth) * 2.0f - 1.0f,
+                  (centerY - halfHeight) * 2.0f - 1.0f,
+                  (centerX + halfWidth) * 2.0f - 1.0f,
+                  (centerY + halfHeight) * 2.0f - 1.0f);
+}
+
+void appendHudCircle(std::vector<Vertex3D>& vertices, VkExtent2D extent,
+                     float centerX, float centerY, float radiusPixels, float thicknessPixels) {
+    constexpr int kSegments = 48;
+    const float radiusX = radiusPixels / static_cast<float>(extent.width);
+    const float radiusY = radiusPixels / static_cast<float>(extent.height);
+    const float innerX = (radiusPixels - thicknessPixels) / static_cast<float>(extent.width);
+    const float innerY = (radiusPixels - thicknessPixels) / static_cast<float>(extent.height);
+    for (int i = 0; i < kSegments; ++i) {
+        const float a0 = static_cast<float>(i) * 6.28318530718f / kSegments;
+        const float a1 = static_cast<float>(i + 1) * 6.28318530718f / kSegments;
+        const float c0 = std::cos(a0);
+        const float s0 = std::sin(a0);
+        const float c1 = std::cos(a1);
+        const float s1 = std::sin(a1);
+        const float ox0 = (centerX + c0 * radiusX) * 2.0f - 1.0f;
+        const float oy0 = (centerY + s0 * radiusY) * 2.0f - 1.0f;
+        const float ox1 = (centerX + c1 * radiusX) * 2.0f - 1.0f;
+        const float oy1 = (centerY + s1 * radiusY) * 2.0f - 1.0f;
+        const float ix0 = (centerX + c0 * innerX) * 2.0f - 1.0f;
+        const float iy0 = (centerY + s0 * innerY) * 2.0f - 1.0f;
+        const float ix1 = (centerX + c1 * innerX) * 2.0f - 1.0f;
+        const float iy1 = (centerY + s1 * innerY) * 2.0f - 1.0f;
+        appendHudTriangle(vertices, ox0, oy0, ox1, oy1, ix1, iy1);
+        appendHudTriangle(vertices, ox0, oy0, ix1, iy1, ix0, iy0);
+    }
+}
+
+void appendHudText(std::vector<Vertex3D>& vertices, VkExtent2D extent,
+                   const char* text, float centerX, float centerY, float cellPixels) {
+    std::vector<const char*> lines{ text };
+    for (const char* ch = text; *ch; ++ch) {
+        if (*ch == '\n') {
+            lines.clear();
+            const char* lineStart = text;
+            for (const char* p = text; ; ++p) {
+                if (*p == '\n' || *p == '\0') {
+                    lines.push_back(lineStart);
+                    if (*p == '\0') break;
+                    lineStart = p + 1;
+                }
+            }
+            break;
+        }
+    }
+
+    int totalHeight = static_cast<int>(lines.size()) * 6 - 1;
+    float rowOffset = -0.5f * static_cast<float>(totalHeight - 1) * cellPixels;
+    for (const char* line : lines) {
+        const char* lineEnd = line;
+        while (*lineEnd && *lineEnd != '\n') ++lineEnd;
+        const int length = static_cast<int>(lineEnd - line);
+        const float lineWidth = static_cast<float>(std::max(0, length * 4 - 1)) * cellPixels;
+        float xOffset = -0.5f * lineWidth;
+        for (const char* ch = line; ch != lineEnd; ++ch) {
+            for (int row = 0; row < 5; ++row) {
+                const uint8_t bits = hudGlyphRow(*ch, row);
+                for (int column = 0; column < 3; ++column) {
+                    if ((bits & (1u << (2 - column))) == 0) continue;
+                    const float x = centerX + (xOffset + static_cast<float>(column) * cellPixels +
+                                               cellPixels * 0.5f) / extent.width;
+                    const float y = centerY + (rowOffset + static_cast<float>(row) * cellPixels +
+                                               cellPixels * 0.5f) / extent.height;
+                    appendHudRectPixels(vertices, extent, x, y, cellPixels * 0.38f, cellPixels * 0.38f);
+                }
+            }
+            xOffset += cellPixels * 4.0f;
+        }
+        rowOffset += cellPixels * 6.0f;
+    }
+}
+
+void appendHudOutline(std::vector<Vertex3D>& vertices, VkExtent2D extent,
+                      float centerX, float centerY, float width, float height, float thickness) {
+    appendHudRectPixels(vertices, extent, centerX, centerY - height * 0.5f + thickness * 0.5f,
+                        width, thickness);
+    appendHudRectPixels(vertices, extent, centerX, centerY + height * 0.5f - thickness * 0.5f,
+                        width, thickness);
+    appendHudRectPixels(vertices, extent, centerX - width * 0.5f + thickness * 0.5f, centerY,
+                        thickness, height);
+    appendHudRectPixels(vertices, extent, centerX + width * 0.5f - thickness * 0.5f, centerY,
+                        thickness, height);
+}
+
+int hudTextLineLength(const char* text) {
+    int longest = 0;
+    int current = 0;
+    for (const char* ch = text; ; ++ch) {
+        if (*ch == '\n' || *ch == '\0') {
+            longest = std::max(longest, current);
+            current = 0;
+            if (*ch == '\0') return longest;
+        } else {
+            ++current;
+        }
+    }
+}
+
+void buildHudGeometry(VkExtent2D extent, std::vector<Vertex3D>& background,
+                     std::vector<Vertex3D>& labels) {
+    const float shortSide = static_cast<float>(std::min(extent.width, extent.height));
+    const float line = std::max(2.0f, shortSide * 0.004f);
+    const float joystickX = 0.18f;
+    const float joystickY = 0.72f;
+    const float joystickRadius = shortSide * 0.12f;
+    appendHudCircle(background, extent, joystickX, joystickY, joystickRadius, line);
+    appendHudCircle(background, extent, joystickX, joystickY, shortSide * 0.034f, line * 1.5f);
+    appendHudRectPixels(background, extent, joystickX, joystickY, line, joystickRadius * 1.45f);
+    appendHudRectPixels(background, extent, joystickX, joystickY, joystickRadius * 1.45f, line);
+    appendHudText(labels, extent, "MOVE", joystickX, joystickY + joystickRadius * 1.65f / extent.height,
+                  std::max(4.0f, shortSide * 0.009f));
+
+    const float actionX = 0.90f;
+    const float buttonWidth = static_cast<float>(extent.width) * 0.16f;
+    const float buttonHeight = static_cast<float>(extent.height) * 0.12f;
+    const float actionYs[] = {0.22f, 0.36f, 0.64f, 0.78f};
+    const char* actionLabels[] = {"HAND-IK\nDOOR", "ENTER\nEXIT", "CAMERA", "LIGHTS"};
+    for (size_t i = 0; i < 4; ++i) {
+        appendHudOutline(background, extent, actionX, actionYs[i], buttonWidth, buttonHeight, line);
+        const float textWidthLimit = buttonWidth * 0.82f /
+            static_cast<float>(std::max(1, hudTextLineLength(actionLabels[i]) * 4 - 1));
+        const float cellPixels = std::min(shortSide * 0.012f, textWidthLimit);
+        appendHudText(labels, extent, actionLabels[i], actionX, actionYs[i], cellPixels);
+    }
+
+    const float pedalY = 0.91f;
+    const float pedalWidth = static_cast<float>(extent.width) * 0.105f;
+    const float pedalHeight = static_cast<float>(extent.height) * 0.12f;
+    const float pedalXs[] = {0.66f, 0.78f};
+    const char* pedalLabels[] = {"GAS", "BRAKE"};
+    for (size_t i = 0; i < 2; ++i) {
+        appendHudOutline(background, extent, pedalXs[i], pedalY, pedalWidth, pedalHeight, line);
+        const float cellPixels = std::min(shortSide * 0.012f,
+            pedalWidth * 0.82f / static_cast<float>(std::strlen(pedalLabels[i]) * 4 - 1));
+        appendHudText(labels, extent, pedalLabels[i], pedalXs[i], pedalY, cellPixels);
+    }
+}
 }  // namespace
 
 uint32_t VulkanRenderer::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const {
@@ -148,7 +325,9 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     scCI.imageExtent = swapchainExtent_;
     scCI.imageArrayLayers = 1;
     scCI.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    scCI.preTransform = caps.currentTransform;
+    scCI.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+                            ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                            : caps.currentTransform;
     scCI.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     scCI.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     scCI.clipped = VK_TRUE;
@@ -221,7 +400,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
         vkCreateFramebuffer(device_, &fb, nullptr, &framebuffers_[i]);
     }
 
-    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager)) return false;
+    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager) || !createHudVertexBuffer()) return false;
 
     VkCommandPoolCreateInfo cpCI{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     cpCI.queueFamilyIndex = graphicsQueueFamily_;
@@ -297,6 +476,36 @@ bool VulkanRenderer::createCubeVertexBuffer() {
     vkMapMemory(device_, cubeVertexMemory_, 0, size, 0, &dst);
     std::memcpy(dst, kUnitCubeVertices, static_cast<size_t>(size));
     vkUnmapMemory(device_, cubeVertexMemory_);
+    return true;
+}
+
+bool VulkanRenderer::createHudVertexBuffer() {
+    std::vector<Vertex3D> background;
+    std::vector<Vertex3D> labels;
+    buildHudGeometry(swapchainExtent_, background, labels);
+    hudBackgroundVertexCount_ = static_cast<uint32_t>(background.size());
+    hudLabelVertexCount_ = static_cast<uint32_t>(labels.size());
+    background.insert(background.end(), labels.begin(), labels.end());
+
+    const VkDeviceSize size = background.size() * sizeof(Vertex3D);
+    VkBufferCreateInfo bufCI{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufCI.size = size;
+    bufCI.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (vkCreateBuffer(device_, &bufCI, nullptr, &hudVertexBuffer_) != VK_SUCCESS) return false;
+
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(device_, hudVertexBuffer_, &req);
+    VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    alloc.allocationSize = req.size;
+    alloc.memoryTypeIndex = findMemoryType(req.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (vkAllocateMemory(device_, &alloc, nullptr, &hudVertexMemory_) != VK_SUCCESS) return false;
+    if (vkBindBufferMemory(device_, hudVertexBuffer_, hudVertexMemory_, 0) != VK_SUCCESS) return false;
+
+    void* dst = nullptr;
+    if (vkMapMemory(device_, hudVertexMemory_, 0, size, 0, &dst) != VK_SUCCESS) return false;
+    std::memcpy(dst, background.data(), static_cast<size_t>(size));
+    vkUnmapMemory(device_, hudVertexMemory_);
     return true;
 }
 
@@ -379,6 +588,12 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
     gpCI.renderPass = renderPass_;
 
     VkResult res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpCI, nullptr, &graphicsPipeline_);
+    if (res == VK_SUCCESS) {
+        ds.depthTestEnable = VK_FALSE;
+        ds.depthWriteEnable = VK_FALSE;
+        rast.cullMode = VK_CULL_MODE_NONE;
+        res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpCI, nullptr, &hudPipeline_);
+    }
     vkDestroyShaderModule(device_, vertMod, nullptr);
     vkDestroyShaderModule(device_, fragMod, nullptr);
     return res == VK_SUCCESS;
@@ -452,6 +667,32 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
         vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
     }
 
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hudPipeline_);
+    VkDeviceSize hudOffset = 0;
+    vkCmdBindVertexBuffers(cmd, 0, 1, &hudVertexBuffer_, &hudOffset);
+    PushConstants3D hudPc{};
+    hudPc.mvp = Mat4::identity();
+    hudPc.albedoRoughness[0] = 0.10f;
+    hudPc.albedoRoughness[1] = 0.65f;
+    hudPc.albedoRoughness[2] = 0.90f;
+    hudPc.albedoRoughness[3] = 1.0f;
+    hudPc.metallicEmissiveWindTime[1] = 1.0f;
+    hudPc.camXZSunMat[2] = 1.0f;
+    hudPc.camXZSunMat[3] = static_cast<float>(MaterialType4K::ChromeMetal4K);
+    vkCmdPushConstants(cmd, pipelineLayout_,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(PushConstants3D), &hudPc);
+    vkCmdDraw(cmd, hudBackgroundVertexCount_, 1, 0, 0);
+
+    hudPc.albedoRoughness[0] = 0.76f;
+    hudPc.albedoRoughness[1] = 0.93f;
+    hudPc.albedoRoughness[2] = 1.0f;
+    hudPc.metallicEmissiveWindTime[1] = 2.0f;
+    vkCmdPushConstants(cmd, pipelineLayout_,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(PushConstants3D), &hudPc);
+    vkCmdDraw(cmd, hudLabelVertexCount_, 1, hudBackgroundVertexCount_, 0);
+
     vkCmdEndRenderPass(cmd);
     vkEndCommandBuffer(cmd);
 
@@ -484,7 +725,10 @@ void VulkanRenderer::shutdown() {
     vkDestroyCommandPool(device_, commandPool_, nullptr);
     vkDestroyBuffer(device_, cubeVertexBuffer_, nullptr);
     vkFreeMemory(device_, cubeVertexMemory_, nullptr);
+    vkDestroyBuffer(device_, hudVertexBuffer_, nullptr);
+    vkFreeMemory(device_, hudVertexMemory_, nullptr);
     vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
+    vkDestroyPipeline(device_, hudPipeline_, nullptr);
     vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
     for (auto fb : framebuffers_) vkDestroyFramebuffer(device_, fb, nullptr);
     vkDestroyRenderPass(device_, renderPass_, nullptr);

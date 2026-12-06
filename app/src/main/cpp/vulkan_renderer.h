@@ -73,6 +73,7 @@ private:
     VkRenderPass renderPass_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline graphicsPipeline_ = VK_NULL_HANDLE;
+    VkPipeline hudPipeline_ = VK_NULL_HANDLE;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commandBuffers_;
@@ -83,11 +84,16 @@ private:
     VkBuffer cubeVertexBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory cubeVertexMemory_ = VK_NULL_HANDLE;
     uint32_t cubeVertexCount_ = 0;
+    VkBuffer hudVertexBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory hudVertexMemory_ = VK_NULL_HANDLE;
+    uint32_t hudBackgroundVertexCount_ = 0;
+    uint32_t hudLabelVertexCount_ = 0;
 
     uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const;
     VkShaderModule loadShaderAsset(AAssetManager* mgr, const char* path) const;
     bool createDepthResources();
     bool createCubeVertexBuffer();
+    bool createHudVertexBuffer();
     bool createGraphicsPipeline(AAssetManager* mgr);
 #endif
 };
