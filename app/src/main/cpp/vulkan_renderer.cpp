@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <limits>
+#include <unordered_map>
+#include <utility>
 
 namespace driveverse {
 
@@ -20,6 +24,13 @@ void VulkanRenderer::shutdown() {
     initialized_ = false;
 }
 #else
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+#define TINYGLTF_IMPLEMENTATION
+#define TINYGLTF_NO_INCLUDE_STB_IMAGE
+#define TINYGLTF_NO_STB_IMAGE_WRITE
+#include <tiny_gltf.h>
 
 #include <android/log.h>
 #define DV_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "DriveVerseVK", __VA_ARGS__)
@@ -46,6 +57,404 @@ const Vertex3D kUnitCubeVertices[36] = {
     {{-0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f, 0.5f},{0,-1,0}},
     {{-0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f, 0.5f},{0,-1,0}}, {{-0.5f,-0.5f, 0.5f},{0,-1,0}},
 };
+
+struct RawGltfPrimitive {
+    std::vector<Vertex3D> vertices;
+    std::vector<uint32_t> indices;
+    int material = -1;
+};
+
+using GltfMatrix = std::array<double, 16>;
+
+GltfMatrix identityGltfMatrix() {
+    return {1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0};
+}
+
+GltfMatrix multiplyGltfMatrices(const GltfMatrix& lhs, const GltfMatrix& rhs) {
+    GltfMatrix result{};
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            for (int k = 0; k < 4; ++k) {
+                result[column * 4 + row] += lhs[k * 4 + row] * rhs[column * 4 + k];
+            }
+        }
+    }
+    return result;
+}
+
+GltfMatrix gltfNodeMatrix(const tinygltf::Node& node) {
+    if (node.matrix.size() == 16) {
+        GltfMatrix result{};
+        std::copy(node.matrix.begin(), node.matrix.end(), result.begin());
+        return result;
+    }
+
+    const double tx = node.translation.size() == 3 ? node.translation[0] : 0.0;
+    const double ty = node.translation.size() == 3 ? node.translation[1] : 0.0;
+    const double tz = node.translation.size() == 3 ? node.translation[2] : 0.0;
+    const double sx = node.scale.size() == 3 ? node.scale[0] : 1.0;
+    const double sy = node.scale.size() == 3 ? node.scale[1] : 1.0;
+    const double sz = node.scale.size() == 3 ? node.scale[2] : 1.0;
+    const double qx = node.rotation.size() == 4 ? node.rotation[0] : 0.0;
+    const double qy = node.rotation.size() == 4 ? node.rotation[1] : 0.0;
+    const double qz = node.rotation.size() == 4 ? node.rotation[2] : 0.0;
+    const double qw = node.rotation.size() == 4 ? node.rotation[3] : 1.0;
+
+    GltfMatrix result = identityGltfMatrix();
+    result[0] = (1.0 - 2.0 * (qy * qy + qz * qz)) * sx;
+    result[1] = (2.0 * (qx * qy + qz * qw)) * sx;
+    result[2] = (2.0 * (qx * qz - qy * qw)) * sx;
+    result[4] = (2.0 * (qx * qy - qz * qw)) * sy;
+    result[5] = (1.0 - 2.0 * (qx * qx + qz * qz)) * sy;
+    result[6] = (2.0 * (qy * qz + qx * qw)) * sy;
+    result[8] = (2.0 * (qx * qz + qy * qw)) * sz;
+    result[9] = (2.0 * (qy * qz - qx * qw)) * sz;
+    result[10] = (1.0 - 2.0 * (qx * qx + qy * qy)) * sz;
+    result[12] = tx;
+    result[13] = ty;
+    result[14] = tz;
+    return result;
+}
+
+Vec3 transformGltfPosition(const GltfMatrix& matrix, const Vec3& value) {
+    const double x = matrix[0] * value.x + matrix[4] * value.y + matrix[8] * value.z + matrix[12];
+    const double y = matrix[1] * value.x + matrix[5] * value.y + matrix[9] * value.z + matrix[13];
+    const double z = matrix[2] * value.x + matrix[6] * value.y + matrix[10] * value.z + matrix[14];
+    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+}
+
+Vec3 transformGltfNormal(const GltfMatrix& matrix, const Vec3& value) {
+    const double a00 = matrix[0], a01 = matrix[4], a02 = matrix[8];
+    const double a10 = matrix[1], a11 = matrix[5], a12 = matrix[9];
+    const double a20 = matrix[2], a21 = matrix[6], a22 = matrix[10];
+    const double c00 = a11 * a22 - a12 * a21;
+    const double c01 = a12 * a20 - a10 * a22;
+    const double c02 = a10 * a21 - a11 * a20;
+    const double c10 = a02 * a21 - a01 * a22;
+    const double c11 = a00 * a22 - a02 * a20;
+    const double c12 = a01 * a20 - a00 * a21;
+    const double c20 = a01 * a12 - a02 * a11;
+    const double c21 = a02 * a10 - a00 * a12;
+    const double c22 = a00 * a11 - a01 * a10;
+    return normalize({
+        static_cast<float>(c00 * value.x + c01 * value.y + c02 * value.z),
+        static_cast<float>(c10 * value.x + c11 * value.y + c12 * value.z),
+        static_cast<float>(c20 * value.x + c21 * value.y + c22 * value.z)
+    });
+}
+
+float gltfComponentValue(const unsigned char* data, int componentType, bool normalized) {
+    switch (componentType) {
+        case TINYGLTF_COMPONENT_TYPE_FLOAT: {
+            float value = 0.0f;
+            std::memcpy(&value, data, sizeof(value));
+            return value;
+        }
+        case TINYGLTF_COMPONENT_TYPE_DOUBLE: {
+            double value = 0.0;
+            std::memcpy(&value, data, sizeof(value));
+            return static_cast<float>(value);
+        }
+        case TINYGLTF_COMPONENT_TYPE_BYTE: {
+            int8_t value = 0;
+            std::memcpy(&value, data, sizeof(value));
+            return normalized ? std::max(-1.0f, static_cast<float>(value) / 127.0f)
+                              : static_cast<float>(value);
+        }
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return normalized ? static_cast<float>(*data) / 255.0f : static_cast<float>(*data);
+        case TINYGLTF_COMPONENT_TYPE_SHORT: {
+            int16_t value = 0;
+            std::memcpy(&value, data, sizeof(value));
+            return normalized ? std::max(-1.0f, static_cast<float>(value) / 32767.0f)
+                              : static_cast<float>(value);
+        }
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
+            uint16_t value = 0;
+            std::memcpy(&value, data, sizeof(value));
+            return normalized ? static_cast<float>(value) / 65535.0f
+                              : static_cast<float>(value);
+        }
+        case TINYGLTF_COMPONENT_TYPE_INT: {
+            int32_t value = 0;
+            std::memcpy(&value, data, sizeof(value));
+            return normalized ? std::max(-1.0f, static_cast<float>(
+                static_cast<double>(value) / 2147483647.0)) : static_cast<float>(value);
+        }
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: {
+            uint32_t value = 0;
+            std::memcpy(&value, data, sizeof(value));
+            return normalized ? static_cast<float>(
+                static_cast<double>(value) / 4294967295.0) : static_cast<float>(value);
+        }
+        default:
+            return 0.0f;
+    }
+}
+
+bool readGltfAttribute(const tinygltf::Model& model, int accessorIndex,
+                       int expectedComponents, std::vector<float>& values) {
+    if (accessorIndex < 0 || static_cast<size_t>(accessorIndex) >= model.accessors.size()) return false;
+    const tinygltf::Accessor& accessor = model.accessors[static_cast<size_t>(accessorIndex)];
+    if (accessor.sparse.isSparse || accessor.bufferView < 0 ||
+        static_cast<size_t>(accessor.bufferView) >= model.bufferViews.size() ||
+        tinygltf::GetNumComponentsInType(static_cast<uint32_t>(accessor.type)) != expectedComponents) {
+        return false;
+    }
+    const tinygltf::BufferView& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
+    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size()) return false;
+    const tinygltf::Buffer& buffer = model.buffers[static_cast<size_t>(view.buffer)];
+    const int componentBytes = tinygltf::GetComponentSizeInBytes(
+        static_cast<uint32_t>(accessor.componentType));
+    const int stride = accessor.ByteStride(view);
+    if (componentBytes <= 0 || stride <= 0 || stride < componentBytes * expectedComponents) return false;
+    const size_t start = view.byteOffset + accessor.byteOffset;
+    const size_t lastElement = accessor.count == 0 ? start
+        : start + (accessor.count - 1) * static_cast<size_t>(stride) +
+          static_cast<size_t>(componentBytes * expectedComponents);
+    if (lastElement > buffer.data.size()) return false;
+
+    values.resize(accessor.count * static_cast<size_t>(expectedComponents));
+    for (size_t i = 0; i < accessor.count; ++i) {
+        const unsigned char* element = buffer.data.data() + start + i * static_cast<size_t>(stride);
+        for (int component = 0; component < expectedComponents; ++component) {
+            values[i * static_cast<size_t>(expectedComponents) + static_cast<size_t>(component)] =
+                gltfComponentValue(element + component * componentBytes, accessor.componentType,
+                                   accessor.normalized);
+        }
+    }
+    return true;
+}
+
+bool readGltfIndices(const tinygltf::Model& model, int accessorIndex,
+                     std::vector<uint32_t>& indices) {
+    if (accessorIndex < 0 || static_cast<size_t>(accessorIndex) >= model.accessors.size()) return false;
+    const tinygltf::Accessor& accessor = model.accessors[static_cast<size_t>(accessorIndex)];
+    if (accessor.sparse.isSparse || accessor.bufferView < 0 ||
+        static_cast<size_t>(accessor.bufferView) >= model.bufferViews.size() ||
+        accessor.type != TINYGLTF_TYPE_SCALAR || accessor.normalized) {
+        return false;
+    }
+    const tinygltf::BufferView& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
+    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size()) return false;
+    const tinygltf::Buffer& buffer = model.buffers[static_cast<size_t>(view.buffer)];
+    const int componentBytes = tinygltf::GetComponentSizeInBytes(
+        static_cast<uint32_t>(accessor.componentType));
+    const int stride = accessor.ByteStride(view);
+    if (componentBytes <= 0 || stride < componentBytes) return false;
+    const size_t start = view.byteOffset + accessor.byteOffset;
+    const size_t lastElement = accessor.count == 0 ? start
+        : start + (accessor.count - 1) * static_cast<size_t>(stride) +
+          static_cast<size_t>(componentBytes);
+    if (lastElement > buffer.data.size()) return false;
+
+    indices.resize(accessor.count);
+    for (size_t i = 0; i < accessor.count; ++i) {
+        const unsigned char* element = buffer.data.data() + start + i * static_cast<size_t>(stride);
+        switch (accessor.componentType) {
+            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+                indices[i] = *element;
+                break;
+            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
+                uint16_t value = 0;
+                std::memcpy(&value, element, sizeof(value));
+                indices[i] = value;
+                break;
+            }
+            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
+                std::memcpy(&indices[i], element, sizeof(uint32_t));
+                break;
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
+bool appendGltfMesh(const tinygltf::Model& model, int meshIndex, const GltfMatrix& transform,
+                    std::vector<RawGltfPrimitive>& primitives, std::string& error) {
+    if (meshIndex < 0 || static_cast<size_t>(meshIndex) >= model.meshes.size()) {
+        error = "node references an invalid mesh";
+        return false;
+    }
+    const tinygltf::Mesh& mesh = model.meshes[static_cast<size_t>(meshIndex)];
+    for (const tinygltf::Primitive& source : mesh.primitives) {
+        if (source.mode != TINYGLTF_MODE_TRIANGLES && source.mode != TINYGLTF_MODE_TRIANGLE_STRIP &&
+            source.mode != TINYGLTF_MODE_TRIANGLE_FAN) {
+            continue;
+        }
+        const auto positionAttribute = source.attributes.find("POSITION");
+        if (positionAttribute == source.attributes.end()) continue;
+        std::vector<float> positions;
+        if (!readGltfAttribute(model, positionAttribute->second, 3, positions)) {
+            error = "invalid or unsupported POSITION accessor";
+            return false;
+        }
+
+        RawGltfPrimitive primitive;
+        primitive.material = source.material;
+        const size_t vertexCount = positions.size() / 3;
+        primitive.vertices.resize(vertexCount);
+        for (size_t i = 0; i < vertexCount; ++i) {
+            const Vec3 position{positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
+            const Vec3 transformed = transformGltfPosition(transform, position);
+            primitive.vertices[i].pos[0] = transformed.x;
+            primitive.vertices[i].pos[1] = transformed.y;
+            primitive.vertices[i].pos[2] = transformed.z;
+        }
+
+        const auto normalAttribute = source.attributes.find("NORMAL");
+        if (normalAttribute != source.attributes.end()) {
+            std::vector<float> normals;
+            if (!readGltfAttribute(model, normalAttribute->second, 3, normals) ||
+                normals.size() != vertexCount * 3) {
+                error = "invalid or unsupported NORMAL accessor";
+                return false;
+            }
+            for (size_t i = 0; i < vertexCount; ++i) {
+                Vec3 normal = transformGltfNormal(transform, {
+                    normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]});
+                primitive.vertices[i].normal[0] = normal.x;
+                primitive.vertices[i].normal[1] = normal.y;
+                primitive.vertices[i].normal[2] = normal.z;
+            }
+        }
+
+        const auto uvAttribute = source.attributes.find("TEXCOORD_0");
+        if (uvAttribute != source.attributes.end()) {
+            std::vector<float> uv;
+            if (!readGltfAttribute(model, uvAttribute->second, 2, uv) || uv.size() != vertexCount * 2) {
+                error = "invalid or unsupported TEXCOORD_0 accessor";
+                return false;
+            }
+            for (size_t i = 0; i < vertexCount; ++i) {
+                primitive.vertices[i].uv[0] = uv[i * 2];
+                primitive.vertices[i].uv[1] = uv[i * 2 + 1];
+            }
+        }
+
+        std::vector<uint32_t> sourceIndices;
+        if (source.indices >= 0) {
+            if (!readGltfIndices(model, source.indices, sourceIndices)) {
+                error = "invalid or unsupported index accessor";
+                return false;
+            }
+        } else {
+            sourceIndices.resize(vertexCount);
+            for (size_t i = 0; i < vertexCount; ++i) sourceIndices[i] = static_cast<uint32_t>(i);
+        }
+        if (source.mode == TINYGLTF_MODE_TRIANGLES) {
+            primitive.indices = std::move(sourceIndices);
+            primitive.indices.resize((primitive.indices.size() / 3) * 3);
+        } else if (source.mode == TINYGLTF_MODE_TRIANGLE_STRIP) {
+            for (size_t i = 2; i < sourceIndices.size(); ++i) {
+                if ((i & 1u) == 0) {
+                    primitive.indices.insert(primitive.indices.end(),
+                        {sourceIndices[i - 2], sourceIndices[i - 1], sourceIndices[i]});
+                } else {
+                    primitive.indices.insert(primitive.indices.end(),
+                        {sourceIndices[i - 1], sourceIndices[i - 2], sourceIndices[i]});
+                }
+            }
+        } else {
+            for (size_t i = 2; i < sourceIndices.size(); ++i) {
+                primitive.indices.insert(primitive.indices.end(),
+                    {sourceIndices[0], sourceIndices[i - 1], sourceIndices[i]});
+            }
+        }
+        if (primitive.indices.empty()) continue;
+        for (uint32_t index : primitive.indices) {
+            if (index >= vertexCount) {
+                error = "primitive index exceeds vertex count";
+                return false;
+            }
+        }
+
+        if (normalAttribute == source.attributes.end()) {
+            for (size_t i = 0; i + 2 < primitive.indices.size(); i += 3) {
+                Vertex3D& a = primitive.vertices[primitive.indices[i]];
+                Vertex3D& b = primitive.vertices[primitive.indices[i + 1]];
+                Vertex3D& c = primitive.vertices[primitive.indices[i + 2]];
+                const Vec3 pa{a.pos[0], a.pos[1], a.pos[2]};
+                const Vec3 pb{b.pos[0], b.pos[1], b.pos[2]};
+                const Vec3 pc{c.pos[0], c.pos[1], c.pos[2]};
+                const Vec3 n = cross(pb - pa, pc - pa);
+                for (Vertex3D* vertex : {&a, &b, &c}) {
+                    vertex->normal[0] += n.x;
+                    vertex->normal[1] += n.y;
+                    vertex->normal[2] += n.z;
+                }
+            }
+            for (Vertex3D& vertex : primitive.vertices) {
+                const Vec3 n = normalize({vertex.normal[0], vertex.normal[1], vertex.normal[2]});
+                vertex.normal[0] = n.x;
+                vertex.normal[1] = n.y;
+                vertex.normal[2] = n.z;
+            }
+        }
+        primitives.push_back(std::move(primitive));
+    }
+    return true;
+}
+
+bool collectGltfNode(const tinygltf::Model& model, int nodeIndex, const GltfMatrix& parent,
+                     std::vector<RawGltfPrimitive>& primitives, std::vector<bool>& activeNodes,
+                     std::string& error) {
+    if (nodeIndex < 0 || static_cast<size_t>(nodeIndex) >= model.nodes.size()) {
+        error = "scene references an invalid node";
+        return false;
+    }
+    if (activeNodes[static_cast<size_t>(nodeIndex)]) {
+        error = "node hierarchy contains a cycle";
+        return false;
+    }
+    activeNodes[static_cast<size_t>(nodeIndex)] = true;
+    const tinygltf::Node& node = model.nodes[static_cast<size_t>(nodeIndex)];
+    const GltfMatrix transform = multiplyGltfMatrices(parent, gltfNodeMatrix(node));
+    if (node.mesh >= 0 && !appendGltfMesh(model, node.mesh, transform, primitives, error)) return false;
+    for (int child : node.children) {
+        if (!collectGltfNode(model, child, transform, primitives, activeNodes, error)) return false;
+    }
+    activeNodes[static_cast<size_t>(nodeIndex)] = false;
+    return true;
+}
+
+bool collectGltfPrimitives(const tinygltf::Model& model,
+                           std::vector<RawGltfPrimitive>& primitives, std::string& error) {
+    if (model.scenes.empty()) {
+        for (size_t i = 0; i < model.meshes.size(); ++i) {
+            if (!appendGltfMesh(model, static_cast<int>(i), identityGltfMatrix(), primitives, error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    const int sceneIndex = model.defaultScene >= 0 ? model.defaultScene : 0;
+    if (static_cast<size_t>(sceneIndex) >= model.scenes.size()) {
+        error = "default scene index is out of range";
+        return false;
+    }
+    std::vector<bool> activeNodes(model.nodes.size(), false);
+    for (int node : model.scenes[static_cast<size_t>(sceneIndex)].nodes) {
+        if (!collectGltfNode(model, node, identityGltfMatrix(), primitives, activeNodes, error)) return false;
+    }
+    return true;
+}
+
+bool isVehicleVisible(const Mat4& viewProjection, const Vec3& position) {
+    const float clipX = viewProjection.m[0] * position.x + viewProjection.m[4] * position.y +
+                        viewProjection.m[8] * position.z + viewProjection.m[12];
+    const float clipY = viewProjection.m[1] * position.x + viewProjection.m[5] * position.y +
+                        viewProjection.m[9] * position.z + viewProjection.m[13];
+    const float clipW = viewProjection.m[3] * position.x + viewProjection.m[7] * position.y +
+                        viewProjection.m[11] * position.z + viewProjection.m[15];
+    if (clipW <= 0.0f) return false;
+    const float margin = clipW * 1.4f;
+    return std::abs(clipX) <= margin && std::abs(clipY) <= margin;
+}
 
 uint8_t hudGlyphRow(char ch, int row) {
     static constexpr uint8_t kGlyphs[26][5] = {
@@ -256,6 +665,7 @@ VkShaderModule VulkanRenderer::loadShaderAsset(AAssetManager* mgr, const char* p
 }
 
 bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManager) {
+    assetManager_ = assetManager;
     VkApplicationInfo appInfo{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     appInfo.pApplicationName = "DriveVerse 3D";
     appInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
@@ -400,12 +810,13 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
         vkCreateFramebuffer(device_, &fb, nullptr, &framebuffers_[i]);
     }
 
-    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager) || !createHudVertexBuffer()) return false;
+    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager)) return false;
 
     VkCommandPoolCreateInfo cpCI{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     cpCI.queueFamilyIndex = graphicsQueueFamily_;
     cpCI.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    vkCreateCommandPool(device_, &cpCI, nullptr, &commandPool_);
+    if (vkCreateCommandPool(device_, &cpCI, nullptr, &commandPool_) != VK_SUCCESS) return false;
+    if (!createTextureResources() || !createHudVertexBuffer()) return false;
 
     commandBuffers_.resize(imgCount);
     VkCommandBufferAllocateInfo cbAI{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -529,11 +940,14 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 3 * sizeof(float)}
     };
+    VkVertexInputAttributeDescription texturedAttr{
+        2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex3D, uv)};
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vi.vertexBindingDescriptionCount = 1;
     vi.pVertexBindingDescriptions = &binding;
-    vi.vertexAttributeDescriptionCount = 2;
-    vi.pVertexAttributeDescriptions = attrs;
+    vi.vertexAttributeDescriptionCount = 3;
+    VkVertexInputAttributeDescription allAttrs[3] = {attrs[0], attrs[1], texturedAttr};
+    vi.pVertexAttributeDescriptions = allAttrs;
 
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -569,10 +983,30 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
 
     VkPushConstantRange pcRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                 0, sizeof(PushConstants3D)};
+    VkDescriptorSetLayoutBinding textureBinding{};
+    textureBinding.binding = 0;
+    textureBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    textureBinding.descriptorCount = 1;
+    textureBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo setLayoutCI{
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    setLayoutCI.bindingCount = 1;
+    setLayoutCI.pBindings = &textureBinding;
+    if (vkCreateDescriptorSetLayout(device_, &setLayoutCI, nullptr, &textureSetLayout_) != VK_SUCCESS) {
+        vkDestroyShaderModule(device_, vertMod, nullptr);
+        vkDestroyShaderModule(device_, fragMod, nullptr);
+        return false;
+    }
     VkPipelineLayoutCreateInfo plCI{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     plCI.pushConstantRangeCount = 1;
     plCI.pPushConstantRanges = &pcRange;
-    vkCreatePipelineLayout(device_, &plCI, nullptr, &pipelineLayout_);
+    plCI.setLayoutCount = 1;
+    plCI.pSetLayouts = &textureSetLayout_;
+    if (vkCreatePipelineLayout(device_, &plCI, nullptr, &pipelineLayout_) != VK_SUCCESS) {
+        vkDestroyShaderModule(device_, vertMod, nullptr);
+        vkDestroyShaderModule(device_, fragMod, nullptr);
+        return false;
+    }
 
     VkGraphicsPipelineCreateInfo gpCI{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     gpCI.stageCount = 2;
@@ -599,10 +1033,463 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
     return res == VK_SUCCESS;
 }
 
+bool VulkanRenderer::createHostBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
+                                      VkBuffer& buffer, VkDeviceMemory& memory) {
+    VkBufferCreateInfo bufferCI{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferCI.size = size;
+    bufferCI.usage = usage;
+    if (vkCreateBuffer(device_, &bufferCI, nullptr, &buffer) != VK_SUCCESS) return false;
+
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(device_, buffer, &requirements);
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (vkAllocateMemory(device_, &allocation, nullptr, &memory) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, buffer, nullptr);
+        buffer = VK_NULL_HANDLE;
+        memory = VK_NULL_HANDLE;
+        return false;
+    }
+    if (vkBindBufferMemory(device_, buffer, memory, 0) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, buffer, nullptr);
+        vkFreeMemory(device_, memory, nullptr);
+        buffer = VK_NULL_HANDLE;
+        memory = VK_NULL_HANDLE;
+        return false;
+    }
+
+    void* mapped = nullptr;
+    if (vkMapMemory(device_, memory, 0, size, 0, &mapped) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, buffer, nullptr);
+        vkFreeMemory(device_, memory, nullptr);
+        buffer = VK_NULL_HANDLE;
+        memory = VK_NULL_HANDLE;
+        return false;
+    }
+    std::memcpy(mapped, data, static_cast<size_t>(size));
+    vkUnmapMemory(device_, memory);
+    return true;
+}
+
+VkDescriptorSet VulkanRenderer::createTextureDescriptor(VkImageView view) {
+    VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    allocation.descriptorPool = textureDescriptorPool_;
+    allocation.descriptorSetCount = 1;
+    allocation.pSetLayouts = &textureSetLayout_;
+    VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(device_, &allocation, &descriptorSet) != VK_SUCCESS) {
+        return VK_NULL_HANDLE;
+    }
+
+    VkDescriptorImageInfo imageInfo{};
+    imageInfo.sampler = textureSampler_;
+    imageInfo.imageView = view;
+    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = descriptorSet;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &imageInfo;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    return descriptorSet;
+}
+
+bool VulkanRenderer::createTexture(const std::vector<uint8_t>& rgba, uint32_t width, uint32_t height,
+                                   GltfTextureResource& texture) {
+    const uint64_t expectedBytes = static_cast<uint64_t>(width) * height * 4u;
+    if (width == 0 || height == 0 || expectedBytes != rgba.size()) return false;
+
+    VkBuffer stagingBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    if (!createHostBuffer(rgba.data(), expectedBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          stagingBuffer, stagingMemory)) {
+        return false;
+    }
+
+    VkImageCreateInfo imageCI{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    imageCI.imageType = VK_IMAGE_TYPE_2D;
+    imageCI.format = VK_FORMAT_R8G8B8A8_SRGB;
+    imageCI.extent = {width, height, 1};
+    imageCI.mipLevels = 1;
+    imageCI.arrayLayers = 1;
+    imageCI.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageCI.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageCI.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageCI.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateImage(device_, &imageCI, nullptr, &texture.image) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, stagingBuffer, nullptr);
+        vkFreeMemory(device_, stagingMemory, nullptr);
+        return false;
+    }
+
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(device_, texture.image, &requirements);
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
+                                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(device_, &allocation, nullptr, &texture.memory) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, stagingBuffer, nullptr);
+        vkFreeMemory(device_, stagingMemory, nullptr);
+        vkDestroyImage(device_, texture.image, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    if (vkBindImageMemory(device_, texture.image, texture.memory, 0) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, stagingBuffer, nullptr);
+        vkFreeMemory(device_, stagingMemory, nullptr);
+        vkDestroyImage(device_, texture.image, nullptr);
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        return false;
+    }
+
+    VkCommandBufferAllocateInfo commandAllocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    commandAllocation.commandPool = commandPool_;
+    commandAllocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandAllocation.commandBufferCount = 1;
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    if (vkAllocateCommandBuffers(device_, &commandAllocation, &commandBuffer) != VK_SUCCESS) {
+        vkDestroyBuffer(device_, stagingBuffer, nullptr);
+        vkFreeMemory(device_, stagingMemory, nullptr);
+        vkDestroyImage(device_, texture.image, nullptr);
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        return false;
+    }
+
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    bool uploaded = vkBeginCommandBuffer(commandBuffer, &begin) == VK_SUCCESS;
+    if (uploaded) {
+        VkImageMemoryBarrier toTransfer{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        toTransfer.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toTransfer.image = texture.image;
+        toTransfer.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+                             1, &toTransfer);
+
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {width, height, 1};
+        vkCmdCopyBufferToImage(commandBuffer, stagingBuffer, texture.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+
+        VkImageMemoryBarrier toShader{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        toShader.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toShader.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        toShader.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toShader.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toShader.image = texture.image;
+        toShader.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        toShader.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toShader.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+                             1, &toShader);
+        uploaded = vkEndCommandBuffer(commandBuffer) == VK_SUCCESS;
+    }
+
+    if (uploaded) {
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &commandBuffer;
+        uploaded = vkQueueSubmit(graphicsQueue_, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                   vkQueueWaitIdle(graphicsQueue_) == VK_SUCCESS;
+    }
+    vkFreeCommandBuffers(device_, commandPool_, 1, &commandBuffer);
+    vkDestroyBuffer(device_, stagingBuffer, nullptr);
+    vkFreeMemory(device_, stagingMemory, nullptr);
+    if (!uploaded) {
+        vkDestroyImage(device_, texture.image, nullptr);
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        return false;
+    }
+
+    VkImageViewCreateInfo viewCI{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    viewCI.image = texture.image;
+    viewCI.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewCI.format = VK_FORMAT_R8G8B8A8_SRGB;
+    viewCI.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (vkCreateImageView(device_, &viewCI, nullptr, &texture.view) != VK_SUCCESS) {
+        vkDestroyImage(device_, texture.image, nullptr);
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    texture.descriptorSet = createTextureDescriptor(texture.view);
+    if (texture.descriptorSet == VK_NULL_HANDLE) {
+        vkDestroyImageView(device_, texture.view, nullptr);
+        vkDestroyImage(device_, texture.image, nullptr);
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.image = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        texture.view = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
+}
+
+bool VulkanRenderer::createTextureResources() {
+    VkSamplerCreateInfo samplerCI{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    samplerCI.magFilter = VK_FILTER_LINEAR;
+    samplerCI.minFilter = VK_FILTER_LINEAR;
+    samplerCI.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerCI.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerCI.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerCI.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerCI.maxLod = 0.0f;
+    if (vkCreateSampler(device_, &samplerCI, nullptr, &textureSampler_) != VK_SUCCESS) return false;
+
+    VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096};
+    VkDescriptorPoolCreateInfo poolCI{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    poolCI.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    poolCI.maxSets = 4096;
+    poolCI.poolSizeCount = 1;
+    poolCI.pPoolSizes = &poolSize;
+    if (vkCreateDescriptorPool(device_, &poolCI, nullptr, &textureDescriptorPool_) != VK_SUCCESS) {
+        return false;
+    }
+
+    const std::vector<uint8_t> whitePixel{255, 255, 255, 255};
+    if (!createTexture(whitePixel, 1, 1, fallbackTexture_)) return false;
+    fallbackTextureSet_ = fallbackTexture_.descriptorSet;
+    return true;
+}
+
+void VulkanRenderer::destroyGltfModel(GltfModelResource& model) {
+    for (GltfPrimitiveResource& primitive : model.primitives) {
+        if (primitive.vertexBuffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(device_, primitive.vertexBuffer, nullptr);
+            vkFreeMemory(device_, primitive.vertexMemory, nullptr);
+        }
+        if (primitive.indexBuffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(device_, primitive.indexBuffer, nullptr);
+            vkFreeMemory(device_, primitive.indexMemory, nullptr);
+        }
+    }
+    for (GltfTextureResource& texture : model.textures) {
+        if (texture.descriptorSet != VK_NULL_HANDLE) {
+            vkFreeDescriptorSets(device_, textureDescriptorPool_, 1, &texture.descriptorSet);
+        }
+        if (texture.view != VK_NULL_HANDLE) vkDestroyImageView(device_, texture.view, nullptr);
+        if (texture.image != VK_NULL_HANDLE) vkDestroyImage(device_, texture.image, nullptr);
+        if (texture.memory != VK_NULL_HANDLE) vkFreeMemory(device_, texture.memory, nullptr);
+    }
+    model.primitives.clear();
+    model.textures.clear();
+}
+
+bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dimensions,
+                                   GltfModelResource& model) {
+    AAsset* asset = AAssetManager_open(assetManager_, assetFile.c_str(), AASSET_MODE_BUFFER);
+    if (!asset) {
+        DV_LOGE("GLB asset disappeared while loading: %s", assetFile.c_str());
+        return false;
+    }
+    const off_t assetLength = AAsset_getLength(asset);
+    if (assetLength <= 0 ||
+        static_cast<uint64_t>(assetLength) > std::numeric_limits<unsigned int>::max()) {
+        DV_LOGE("Invalid GLB asset size: %s", assetFile.c_str());
+        AAsset_close(asset);
+        return false;
+    }
+    std::vector<unsigned char> bytes(static_cast<size_t>(assetLength));
+    size_t bytesRead = 0;
+    while (bytesRead < bytes.size()) {
+        const int read = AAsset_read(asset, bytes.data() + bytesRead, bytes.size() - bytesRead);
+        if (read <= 0) {
+            DV_LOGE("Failed to read GLB asset: %s", assetFile.c_str());
+            AAsset_close(asset);
+            return false;
+        }
+        bytesRead += static_cast<size_t>(read);
+    }
+    AAsset_close(asset);
+
+    tinygltf::TinyGLTF loader;
+    tinygltf::Model gltf;
+    std::string error;
+    std::string warning;
+    if (!loader.LoadBinaryFromMemory(&gltf, &error, &warning, bytes.data(),
+                                     static_cast<unsigned int>(bytes.size()))) {
+        DV_LOGE("Failed to parse %s: %s", assetFile.c_str(),
+                error.empty() ? warning.c_str() : error.c_str());
+        return false;
+    }
+    if (!warning.empty()) DV_LOGE("GLB warning %s: %s", assetFile.c_str(), warning.c_str());
+
+    std::vector<RawGltfPrimitive> rawPrimitives;
+    if (!collectGltfPrimitives(gltf, rawPrimitives, error) || rawPrimitives.empty()) {
+        DV_LOGE("No supported triangle meshes in %s: %s", assetFile.c_str(),
+                error.empty() ? "model has no triangle primitives" : error.c_str());
+        return false;
+    }
+
+    Vec3 minimum{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                 std::numeric_limits<float>::max()};
+    Vec3 maximum{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
+                 std::numeric_limits<float>::lowest()};
+    for (const RawGltfPrimitive& primitive : rawPrimitives) {
+        for (const Vertex3D& vertex : primitive.vertices) {
+            minimum.x = std::min(minimum.x, vertex.pos[0]);
+            minimum.y = std::min(minimum.y, vertex.pos[1]);
+            minimum.z = std::min(minimum.z, vertex.pos[2]);
+            maximum.x = std::max(maximum.x, vertex.pos[0]);
+            maximum.y = std::max(maximum.y, vertex.pos[1]);
+            maximum.z = std::max(maximum.z, vertex.pos[2]);
+        }
+    }
+    const Vec3 extent{
+        std::max(maximum.x - minimum.x, 1.0e-5f),
+        std::max(maximum.y - minimum.y, 1.0e-5f),
+        std::max(maximum.z - minimum.z, 1.0e-5f)
+    };
+    const Vec3 targetDimensions{
+        std::max(dimensions.x, 1.0e-3f),
+        std::max(dimensions.y, 1.0e-3f),
+        std::max(dimensions.z, 1.0e-3f)
+    };
+
+    std::unordered_map<int, size_t> textureByImage;
+    constexpr uint32_t kMaxTextureDimension = 1024;
+    auto addTextureForImage = [&](int imageIndex) -> VkDescriptorSet {
+        const auto found = textureByImage.find(imageIndex);
+        if (found != textureByImage.end()) return model.textures[found->second].descriptorSet;
+        if (imageIndex < 0 || static_cast<size_t>(imageIndex) >= gltf.images.size()) return VK_NULL_HANDLE;
+        const tinygltf::Image& image = gltf.images[static_cast<size_t>(imageIndex)];
+        if (image.width <= 0 || image.height <= 0 || image.bits != 8 ||
+            image.pixel_type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE ||
+            image.component < 1 || image.component > 4) {
+            return VK_NULL_HANDLE;
+        }
+        const uint64_t sourceBytes = static_cast<uint64_t>(image.width) *
+                                     static_cast<uint64_t>(image.height) *
+                                     static_cast<uint64_t>(image.component);
+        if (sourceBytes != image.image.size()) return VK_NULL_HANDLE;
+        const float resizeScale = std::min(1.0f, static_cast<float>(kMaxTextureDimension) /
+            static_cast<float>(std::max(image.width, image.height)));
+        const uint32_t outputWidth = std::max(1u, static_cast<uint32_t>(image.width * resizeScale));
+        const uint32_t outputHeight = std::max(1u, static_cast<uint32_t>(image.height * resizeScale));
+        std::vector<uint8_t> rgba(static_cast<size_t>(outputWidth) * outputHeight * 4u);
+        for (uint32_t y = 0; y < outputHeight; ++y) {
+            const uint32_t sourceY = static_cast<uint32_t>(
+                static_cast<uint64_t>(y) * static_cast<uint32_t>(image.height) / outputHeight);
+            for (uint32_t x = 0; x < outputWidth; ++x) {
+                const uint32_t sourceX = static_cast<uint32_t>(
+                    static_cast<uint64_t>(x) * static_cast<uint32_t>(image.width) / outputWidth);
+                const size_t source = (static_cast<size_t>(sourceY) * image.width + sourceX) *
+                                      static_cast<size_t>(image.component);
+                const size_t target = (static_cast<size_t>(y) * outputWidth + x) * 4u;
+                if (image.component == 1 || image.component == 2) {
+                    rgba[target] = image.image[source];
+                    rgba[target + 1] = image.image[source];
+                    rgba[target + 2] = image.image[source];
+                    rgba[target + 3] = image.component == 2 ? image.image[source + 1] : 255;
+                } else {
+                    rgba[target] = image.image[source];
+                    rgba[target + 1] = image.image[source + 1];
+                    rgba[target + 2] = image.image[source + 2];
+                    rgba[target + 3] = image.component == 4 ? image.image[source + 3] : 255;
+                }
+            }
+        }
+        GltfTextureResource texture;
+        if (!createTexture(rgba, outputWidth, outputHeight, texture)) return VK_NULL_HANDLE;
+        const size_t textureIndex = model.textures.size();
+        model.textures.push_back(texture);
+        textureByImage.emplace(imageIndex, textureIndex);
+        return texture.descriptorSet;
+    };
+
+    for (RawGltfPrimitive& raw : rawPrimitives) {
+        for (Vertex3D& vertex : raw.vertices) {
+            const float x = vertex.pos[0];
+            const float y = vertex.pos[1];
+            const float z = vertex.pos[2];
+            vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x * 0.5f;
+            vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y * 0.5f;
+            vertex.pos[2] = ((z - minimum.z) / extent.z - 0.5f) * targetDimensions.z * 0.5f;
+            Vec3 normal{vertex.normal[0] * extent.x / targetDimensions.x,
+                        vertex.normal[1] * extent.y / targetDimensions.y,
+                        vertex.normal[2] * extent.z / targetDimensions.z};
+            normal = normalize(normal);
+            vertex.normal[0] = normal.x;
+            vertex.normal[1] = normal.y;
+            vertex.normal[2] = normal.z;
+        }
+
+        GltfPrimitiveResource primitive;
+        if (!createHostBuffer(raw.vertices.data(), raw.vertices.size() * sizeof(Vertex3D),
+                              VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                              primitive.vertexBuffer, primitive.vertexMemory) ||
+            !createHostBuffer(raw.indices.data(), raw.indices.size() * sizeof(uint32_t),
+                              VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                              primitive.indexBuffer, primitive.indexMemory)) {
+            DV_LOGE("Failed to create GLB mesh buffers for %s", assetFile.c_str());
+            model.primitives.push_back(primitive);
+            destroyGltfModel(model);
+            return false;
+        }
+        primitive.indexCount = static_cast<uint32_t>(raw.indices.size());
+
+        int imageIndex = -1;
+        if (raw.material >= 0 && static_cast<size_t>(raw.material) < gltf.materials.size()) {
+            const tinygltf::Material& material = gltf.materials[static_cast<size_t>(raw.material)];
+            const tinygltf::PbrMetallicRoughness& pbr = material.pbrMetallicRoughness;
+            for (size_t component = 0; component < primitive.baseColor.size(); ++component) {
+                primitive.baseColor[component] = static_cast<float>(pbr.baseColorFactor[component]);
+            }
+            primitive.metallic = static_cast<float>(pbr.metallicFactor);
+            primitive.roughness = static_cast<float>(pbr.roughnessFactor);
+            primitive.emissive = static_cast<float>(std::max({
+                material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]}));
+            const int textureIndex = pbr.baseColorTexture.index;
+            if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < gltf.textures.size()) {
+                imageIndex = gltf.textures[static_cast<size_t>(textureIndex)].source;
+            }
+        }
+        primitive.textureSet = imageIndex >= 0 ? addTextureForImage(imageIndex) : fallbackTextureSet_;
+        if (primitive.textureSet == VK_NULL_HANDLE) {
+            DV_LOGE("Failed to load embedded base-color texture in %s", assetFile.c_str());
+            model.primitives.push_back(primitive);
+            destroyGltfModel(model);
+            return false;
+        }
+        model.primitives.push_back(primitive);
+    }
+    return true;
+}
+
 void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) {
     if (!initialized_) return;
 
     vkWaitForFences(device_, 1, &inFlightFence_, VK_TRUE, UINT64_MAX);
+    ++frameNumber_;
+    if (frameNumber_ % 60u == 0u) {
+        for (auto model = gltfModels_.begin(); model != gltfModels_.end();) {
+            if (frameNumber_ - model->second.lastUsedFrame > 180u) {
+                destroyGltfModel(model->second);
+                model = gltfModels_.erase(model);
+            } else {
+                ++model;
+            }
+        }
+    }
     vkResetFences(device_, 1, &inFlightFence_);
 
     uint32_t imgIdx = 0;
@@ -639,8 +1526,46 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
     game.computeCameraMatrices(aspect, view, proj, camPos);
     Mat4 vp = proj * view;
 
+    for (const VehicleSpec& spec : game.vehicleCatalog()) {
+        if (glbAssetAvailable_.find(spec.assetFile) != glbAssetAvailable_.end()) continue;
+        AAsset* asset = AAssetManager_open(assetManager_, spec.assetFile.c_str(), AASSET_MODE_UNKNOWN);
+        glbAssetAvailable_.emplace(spec.assetFile, asset != nullptr);
+        if (asset) AAsset_close(asset);
+    }
+
+    std::vector<std::pair<const VehicleInstance*, GltfModelResource*>> visibleModels;
+    for (const VehicleInstance& vehicle : game.vehicles()) {
+        const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
+        const auto available = glbAssetAvailable_.find(spec.assetFile);
+        if (available == glbAssetAvailable_.end() || !available->second) continue;
+        const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
+        if (!isVehicleVisible(vp, modelCenter)) continue;
+        if (failedGlbAssets_.find(spec.assetFile) != failedGlbAssets_.end()) continue;
+
+        auto model = gltfModels_.find(spec.assetFile);
+        if (model == gltfModels_.end()) {
+            GltfModelResource loaded;
+            if (!loadGltfModel(spec.assetFile, spec.dimensions, loaded)) {
+                failedGlbAssets_.insert(spec.assetFile);
+                continue;
+            }
+            model = gltfModels_.emplace(spec.assetFile, std::move(loaded)).first;
+        }
+        model->second.lastUsedFrame = frameNumber_;
+        visibleModels.emplace_back(&vehicle, &model->second);
+    }
+
     game.buildRenderInstances(frameInstances_);
     for (const auto& box : frameInstances_) {
+        if (!box.assetFile.empty()) {
+            const auto available = glbAssetAvailable_.find(box.assetFile);
+            if (available != glbAssetAvailable_.end() && available->second) {
+                const auto loaded = gltfModels_.find(box.assetFile);
+                const bool modelVisible = loaded != gltfModels_.end() &&
+                                          loaded->second.lastUsedFrame == frameNumber_;
+                if (!modelVisible || !box.assetOverlay) continue;
+            }
+        }
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
         pc.mvp = vp * model;
@@ -661,15 +1586,56 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
         pc.camXZSunMat[2] = dayFactor * 2.2f;
         pc.camXZSunMat[3] = static_cast<float>(box.materialType) + box.clearcoat * 0.5f;
 
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                                0, 1, &fallbackTextureSet_, 0, nullptr);
         vkCmdPushConstants(cmd, pipelineLayout_,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(PushConstants3D), &pc);
         vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
     }
 
+    for (const auto& visible : visibleModels) {
+        const VehicleInstance& vehicle = *visible.first;
+        const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
+        const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
+        const Mat4 modelTransform = Mat4::translateRotateScale(modelCenter, vehicle.yawRad,
+                                                                {2.0f, 2.0f, 2.0f});
+        for (const GltfPrimitiveResource& primitive : visible.second->primitives) {
+            VkDeviceSize modelOffset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
+            vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                                    0, 1, &primitive.textureSet, 0, nullptr);
+
+            PushConstants3D pc{};
+            pc.mvp = vp * modelTransform;
+            pc.worldPosYaw[0] = modelCenter.x;
+            pc.worldPosYaw[1] = modelCenter.y;
+            pc.worldPosYaw[2] = modelCenter.z;
+            pc.worldPosYaw[3] = vehicle.yawRad;
+            pc.albedoRoughness[0] = primitive.baseColor[0];
+            pc.albedoRoughness[1] = primitive.baseColor[1];
+            pc.albedoRoughness[2] = primitive.baseColor[2];
+            pc.albedoRoughness[3] = primitive.roughness;
+            pc.metallicEmissiveWindTime[0] = primitive.metallic;
+            pc.metallicEmissiveWindTime[1] = primitive.emissive;
+            pc.metallicEmissiveWindTime[3] = elapsedTime;
+            pc.camXZSunMat[0] = camPos.x;
+            pc.camXZSunMat[1] = camPos.z;
+            pc.camXZSunMat[2] = dayFactor * 2.2f;
+            pc.camXZSunMat[3] = static_cast<float>(MaterialType4K::CarClearcoat4K);
+            vkCmdPushConstants(cmd, pipelineLayout_,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(PushConstants3D), &pc);
+            vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
+        }
+    }
+
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hudPipeline_);
     VkDeviceSize hudOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &hudVertexBuffer_, &hudOffset);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                            0, 1, &fallbackTextureSet_, 0, nullptr);
     PushConstants3D hudPc{};
     hudPc.mvp = Mat4::identity();
     hudPc.albedoRoughness[0] = 0.10f;
@@ -719,6 +1685,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
 void VulkanRenderer::shutdown() {
     if (!initialized_) return;
     vkDeviceWaitIdle(device_);
+    for (auto& model : gltfModels_) destroyGltfModel(model.second);
+    gltfModels_.clear();
     vkDestroyFence(device_, inFlightFence_, nullptr);
     vkDestroySemaphore(device_, renderFinishedSem_, nullptr);
     vkDestroySemaphore(device_, imageAvailableSem_, nullptr);
@@ -730,6 +1698,18 @@ void VulkanRenderer::shutdown() {
     vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
     vkDestroyPipeline(device_, hudPipeline_, nullptr);
     vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
+    vkDestroyDescriptorPool(device_, textureDescriptorPool_, nullptr);
+    vkDestroySampler(device_, textureSampler_, nullptr);
+    if (fallbackTexture_.view != VK_NULL_HANDLE) {
+        vkDestroyImageView(device_, fallbackTexture_.view, nullptr);
+    }
+    if (fallbackTexture_.image != VK_NULL_HANDLE) {
+        vkDestroyImage(device_, fallbackTexture_.image, nullptr);
+    }
+    if (fallbackTexture_.memory != VK_NULL_HANDLE) {
+        vkFreeMemory(device_, fallbackTexture_.memory, nullptr);
+    }
+    vkDestroyDescriptorSetLayout(device_, textureSetLayout_, nullptr);
     for (auto fb : framebuffers_) vkDestroyFramebuffer(device_, fb, nullptr);
     vkDestroyRenderPass(device_, renderPass_, nullptr);
     vkDestroyImageView(device_, depthImageView_, nullptr);
@@ -740,6 +1720,9 @@ void VulkanRenderer::shutdown() {
     vkDestroyDevice(device_, nullptr);
     vkDestroySurfaceKHR(instance_, surface_, nullptr);
     vkDestroyInstance(instance_, nullptr);
+    assetManager_ = nullptr;
+    glbAssetAvailable_.clear();
+    failedGlbAssets_.clear();
     initialized_ = false;
 }
 #endif

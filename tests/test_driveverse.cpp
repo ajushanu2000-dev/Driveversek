@@ -97,6 +97,11 @@ int main() {
     std::vector<RenderBoxInstance> boxes;
     game.buildRenderInstances(boxes);
     assert(boxes.size() > 600);
+    std::set<std::string> vehicleModelAssets;
+    for (const RenderBoxInstance& box : boxes) {
+        if (!box.assetFile.empty()) vehicleModelAssets.insert(box.assetFile);
+    }
+    assert(vehicleModelAssets.size() == game.vehicleCatalog().size());
     int clearcoatCount = 0;
     for (const auto& b : boxes) {
         if (b.clearcoat > 0.5f) clearcoatCount++;

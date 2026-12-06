@@ -2,6 +2,8 @@
 
 layout(location = 0) in vec3 fragWorldNormal;
 layout(location = 1) in vec3 fragWorldPos;
+layout(location = 2) in vec2 fragTexCoord;
+layout(set = 0, binding = 0) uniform sampler2D baseColorSampler;
 
 // Strictly 128 bytes (Vulkan 1.1 Android GPU guaranteed minimum)
 layout(push_constant) uniform PushConstants {
@@ -80,7 +82,7 @@ void main() {
     vec3 L = normalize(vec3(0.45, 0.80, 0.35));
     vec3 H = normalize(L + V);
 
-    vec3 albedo = pc.albedoRoughness.rgb;
+    vec3 albedo = pc.albedoRoughness.rgb * texture(baseColorSampler, fragTexCoord).rgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.05, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 1.0);
     float emissive = pc.metallicEmissiveWindTime.y;

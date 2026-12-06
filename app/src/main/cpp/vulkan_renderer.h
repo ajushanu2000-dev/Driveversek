@@ -12,6 +12,11 @@
 #include <vulkan/vulkan.h>
 #endif
 
+#include <array>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace driveverse {
@@ -19,6 +24,7 @@ namespace driveverse {
 struct Vertex3D {
     float pos[3];
     float normal[3];
+    float uv[2] = {0.0f, 0.0f};
 };
 
 // Strictly 128 bytes to guarantee compatibility with all Android Vulkan 1.1 GPUs
@@ -52,6 +58,32 @@ private:
     std::vector<RenderBoxInstance> frameInstances_;
 
 #ifdef __ANDROID__
+    struct GltfTextureResource {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+    };
+
+    struct GltfPrimitiveResource {
+        VkBuffer vertexBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+        VkBuffer indexBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory indexMemory = VK_NULL_HANDLE;
+        uint32_t indexCount = 0;
+        VkDescriptorSet textureSet = VK_NULL_HANDLE;
+        std::array<float, 4> baseColor{1.0f, 1.0f, 1.0f, 1.0f};
+        float metallic = 1.0f;
+        float roughness = 1.0f;
+        float emissive = 0.0f;
+    };
+
+    struct GltfModelResource {
+        std::vector<GltfTextureResource> textures;
+        std::vector<GltfPrimitiveResource> primitives;
+        uint64_t lastUsedFrame = 0;
+    };
+
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
@@ -74,6 +106,11 @@ private:
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline graphicsPipeline_ = VK_NULL_HANDLE;
     VkPipeline hudPipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout textureSetLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool textureDescriptorPool_ = VK_NULL_HANDLE;
+    VkSampler textureSampler_ = VK_NULL_HANDLE;
+    VkDescriptorSet fallbackTextureSet_ = VK_NULL_HANDLE;
+    GltfTextureResource fallbackTexture_;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commandBuffers_;
@@ -88,6 +125,11 @@ private:
     VkDeviceMemory hudVertexMemory_ = VK_NULL_HANDLE;
     uint32_t hudBackgroundVertexCount_ = 0;
     uint32_t hudLabelVertexCount_ = 0;
+    AAssetManager* assetManager_ = nullptr;
+    uint64_t frameNumber_ = 0;
+    std::unordered_map<std::string, bool> glbAssetAvailable_;
+    std::unordered_set<std::string> failedGlbAssets_;
+    std::unordered_map<std::string, GltfModelResource> gltfModels_;
 
     uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const;
     VkShaderModule loadShaderAsset(AAssetManager* mgr, const char* path) const;
@@ -95,6 +137,15 @@ private:
     bool createCubeVertexBuffer();
     bool createHudVertexBuffer();
     bool createGraphicsPipeline(AAssetManager* mgr);
+    bool createTextureResources();
+    bool createHostBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
+                          VkBuffer& buffer, VkDeviceMemory& memory);
+    bool createTexture(const std::vector<uint8_t>& rgba, uint32_t width, uint32_t height,
+                       GltfTextureResource& texture);
+    VkDescriptorSet createTextureDescriptor(VkImageView view);
+    bool loadGltfModel(const std::string& assetFile, const Vec3& dimensions,
+                       GltfModelResource& model);
+    void destroyGltfModel(GltfModelResource& model);
 #endif
 };
 

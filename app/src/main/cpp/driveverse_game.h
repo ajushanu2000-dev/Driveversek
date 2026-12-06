@@ -162,6 +162,16 @@ struct PointLight {
 };
 
 struct RenderBoxInstance {
+    RenderBoxInstance() = default;
+    RenderBoxInstance(Vec3 positionValue, Vec3 scaleValue, float yawValue, Vec3 albedoValue,
+                      float roughnessValue, float metallicValue, float emissiveValue,
+                      float windStrengthValue, MaterialType4K materialTypeValue,
+                      float clearcoatValue, bool assetOverlayValue = false)
+        : position(positionValue), scale(scaleValue), yawRad(yawValue), albedo(albedoValue),
+          roughness(roughnessValue), metallic(metallicValue), emissive(emissiveValue),
+          windStrength(windStrengthValue), materialType(materialTypeValue),
+          clearcoat(clearcoatValue), assetOverlay(assetOverlayValue) {}
+
     Vec3 position;
     Vec3 scale;
     float yawRad = 0.0f;
@@ -172,6 +182,8 @@ struct RenderBoxInstance {
     float windStrength = 0.0f;
     MaterialType4K materialType = MaterialType4K::Asphalt4K;
     float clearcoat = 0.0f;
+    std::string assetFile;
+    bool assetOverlay = false;
 };
 
 // ============================================================================

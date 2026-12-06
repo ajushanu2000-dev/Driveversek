@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace driveverse {
 
@@ -1228,6 +1229,11 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     const float cc = graphics_.clearcoatEnabled ? 0.95f : 0.0f;
     for (const auto& v : vehicles_) {
         const VehicleSpec& spec = catalog_[v.specIndex];
+        auto pushVehicleBox = [&](RenderBoxInstance box, bool overlay = false) {
+            box.assetFile = spec.assetFile;
+            box.assetOverlay = overlay;
+            outBoxes.push_back(std::move(box));
+        };
         float cy = std::cos(v.yawRad);
         float sy = std::sin(v.yawRad);
         auto toWorld = [&](Vec3 local) -> Vec3 {
@@ -1239,21 +1245,21 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         };
 
         // Lower clearcoat chassis body
-        outBoxes.push_back({
+        pushVehicleBox({
             toWorld({0.0f, spec.dimensions.y * 0.36f + 0.18f, 0.0f}),
             {spec.dimensions.x, spec.dimensions.y * 0.56f, spec.dimensions.z},
             v.yawRad, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
             MaterialType4K::CarClearcoat4K, cc
         });
         // Upper tinted glass greenhouse / cabin
-        outBoxes.push_back({
+        pushVehicleBox({
             toWorld({0.0f, spec.dimensions.y * 0.78f, -spec.dimensions.z * 0.06f}),
             {spec.dimensions.x * 0.84f, spec.dimensions.y * 0.36f, spec.dimensions.z * 0.54f},
             v.yawRad, {0.14f, 0.20f, 0.28f}, 0.06f, 0.80f, 0.0f, 0.0f,
             MaterialType4K::GlassSkyscraper4K, cc
         });
         // Chrome front grille
-        outBoxes.push_back({
+        pushVehicleBox({
             toWorld({0.0f, spec.dimensions.y * 0.32f, spec.dimensions.z * 0.505f}),
             {spec.dimensions.x * 0.58f, spec.dimensions.y * 0.20f, 0.08f},
             v.yawRad, {0.82f, 0.84f, 0.88f}, 0.14f, 0.95f, 0.0f, 0.0f,
@@ -1269,7 +1275,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         };
         for (int w = 0; w < 4; ++w) {
             float steerYaw = v.yawRad + ((w < 2) ? v.steerAngleRad : 0.0f);
-            outBoxes.push_back({
+            pushVehicleBox({
                 toWorld(wheelOffsets[w]),
                 {0.26f, 0.68f, 0.68f}, steerYaw,
                 {0.18f, 0.18f, 0.20f}, 0.76f, 0.12f, 0.0f, 0.0f,
@@ -1282,30 +1288,30 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             const DoorState& ds = v.doors[static_cast<size_t>(d)];
             float swing = ds.openAmount * ds.maxAngleRad * (ds.isRightSide ? -1.0f : 1.0f);
             Vec3 handlePos = computeDoorHandleWorldPos(v, d);
-            outBoxes.push_back({
+            pushVehicleBox({
                 handlePos,
                 {0.10f, spec.dimensions.y * 0.42f, 0.96f},
                 v.yawRad + swing, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
                 MaterialType4K::CarClearcoat4K, cc
-            });
+            }, true);
         }
 
         // Emissive LED Headlights & Brake Lights
         if (v.headlightsOn) {
-            outBoxes.push_back({
+            pushVehicleBox({
                 toWorld({0.0f, spec.dimensions.y * 0.38f, spec.dimensions.z * 0.51f}),
                 {spec.dimensions.x * 0.76f, 0.18f, 0.10f},
                 v.yawRad, {1.0f, 0.98f, 0.90f}, 0.1f, 0.0f, 8.0f, 0.0f,
                 MaterialType4K::ChromeMetal4K, 0.0f
-            });
+            }, true);
         }
         if (v.brakeLightsOn) {
-            outBoxes.push_back({
+            pushVehicleBox({
                 toWorld({0.0f, spec.dimensions.y * 0.40f, -spec.dimensions.z * 0.51f}),
                 {spec.dimensions.x * 0.78f, 0.16f, 0.10f},
                 v.yawRad, {1.0f, 0.08f, 0.06f}, 0.1f, 0.0f, 7.0f, 0.0f,
                 MaterialType4K::ChromeMetal4K, 0.0f
-            });
+            }, true);
         }
     }
 

@@ -2,6 +2,7 @@
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec3 inNormal;
+layout(location = 2) in vec2 inTexCoord;
 
 // Strictly 128 bytes (Vulkan 1.1 Android GPU guaranteed minimum)
 layout(push_constant) uniform PushConstants {
@@ -14,6 +15,7 @@ layout(push_constant) uniform PushConstants {
 
 layout(location = 0) out vec3 fragWorldNormal;
 layout(location = 1) out vec3 fragWorldPos;
+layout(location = 2) out vec2 fragTexCoord;
 
 void main() {
     vec3 localPos = inPos;
@@ -42,5 +44,6 @@ void main() {
 
     fragWorldNormal = normalize(rotNormal);
     fragWorldPos = pc.worldPosYaw.xyz + rotOffset * 2.0;
+    fragTexCoord = inTexCoord;
     gl_Position = pc.mvp * vec4(localPos, 1.0);
 }
