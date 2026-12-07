@@ -484,6 +484,7 @@ uint8_t hudGlyphRow(char ch, int row) {
     if (ch == '-') return row == 2 ? 7 : 0;
     if (ch == ':') return row == 1 || row == 3 ? 2 : 0;
     if (ch == '.') return row == 4 ? 2 : 0;
+    if (ch == ',') return row == 3 ? 2 : (row == 4 ? 4 : 0);
     if (ch == '/') {
         static constexpr uint8_t slashRows[5] = {1, 1, 2, 4, 4};
         return slashRows[row];
@@ -648,7 +649,12 @@ int hudTextLineLength(const char* text) {
 void buildHudGeometry(const DriveVerseGame& game, VkExtent2D extent,
                       std::vector<Vertex3D>& top, std::vector<Vertex3D>& controls,
                       std::vector<Vertex3D>& gas, std::vector<Vertex3D>& brake,
-                      std::vector<Vertex3D>& accents, std::vector<Vertex3D>& labels) {
+                      std::vector<Vertex3D>& accents, std::vector<Vertex3D>& labels,
+                      const MobilePhoneUiState& phoneUi,
+                      std::vector<Vertex3D>& phoneBackground,
+                      std::vector<Vertex3D>& phoneButtons,
+                      std::vector<Vertex3D>& phoneAccents,
+                      std::vector<Vertex3D>& phoneLabels) {
     const float shortSide = static_cast<float>(std::min(extent.width, extent.height));
     const float line = std::max(2.0f, shortSide * 0.0035f);
     const float topWidth = static_cast<float>(extent.width) * 0.80f;
@@ -669,9 +675,12 @@ void buildHudGeometry(const DriveVerseGame& game, VkExtent2D extent,
     const float buttonX = 0.925f;
     const float buttonWidth = static_cast<float>(extent.width) * 0.135f;
     const float buttonHeight = static_cast<float>(extent.height) * 0.078f;
-    const float actionYs[] = {0.205f, 0.305f, 0.405f, 0.505f, 0.605f, 0.705f};
-    const char* actionLabels[] = {"ENTER/EXIT", "HAND-IK\nDOOR", "CAM", "LIGHTS", "LIFT", "STOCKS"};
-    for (size_t i = 0; i < 6; ++i) {
+    const float actionYs[] = {0.1975f, 0.2825f, 0.3675f, 0.4525f,
+                              0.5375f, 0.6225f, 0.7075f};
+    const char* actionLabels[] = {
+        "ENTER/EXIT", "HAND-IK\nDOOR", "CAM", "LIGHTS", "LIFT", "PHONE\nSTOCKS", "HORN"
+    };
+    for (size_t i = 0; i < 7; ++i) {
         appendHudRoundedRect(controls, extent, buttonX, actionYs[i], buttonWidth,
                              buttonHeight, shortSide * 0.014f);
         appendHudOutline(accents, extent, buttonX, actionYs[i], buttonWidth,
@@ -720,6 +729,135 @@ void buildHudGeometry(const DriveVerseGame& game, VkExtent2D extent,
         topWidth * 0.92f / static_cast<float>(std::max(1, hudTextLineLength(
             topText.c_str()) * 4 - 1)));
     appendHudText(labels, extent, topText.c_str(), 0.50f, 0.075f, textCell);
+
+    if (!phoneUi.open) return;
+
+    const float phoneWidth = static_cast<float>(extent.width) * 0.76f;
+    const float phoneHeight = static_cast<float>(extent.height) * 0.80f;
+    const float phoneRadius = shortSide * 0.035f;
+    appendHudQuad(phoneBackground, -1.0f, -1.0f, 1.0f, 1.0f);
+    appendHudRoundedRect(phoneBackground, extent, 0.50f, 0.50f, phoneWidth,
+                         phoneHeight, phoneRadius);
+    appendHudOutline(phoneAccents, extent, 0.50f, 0.50f, phoneWidth,
+                     phoneHeight, line * 1.4f);
+    appendHudRoundedRect(phoneButtons, extent, 0.50f, 0.50f,
+                         phoneWidth - shortSide * 0.045f,
+                         phoneHeight - shortSide * 0.045f, phoneRadius * 0.70f);
+
+    appendHudText(phoneLabels, extent, "DRIVEVERSE PHONE", 0.43f, 0.145f,
+                  std::max(5.0f, shortSide * 0.012f));
+    appendHudText(phoneLabels, extent, "X", 0.835f, 0.145f,
+                  std::max(5.0f, shortSide * 0.015f));
+
+    const float tabXs[] = {0.27f, 0.42f, 0.57f, 0.72f};
+    const char* tabNames[] = {"STOCK", "BANK", "RTO", "GARAGE"};
+    const uint32_t page = std::min(phoneUi.page, 3u);
+    for (size_t i = 0; i < 4; ++i) {
+        appendHudRoundedRect(phoneButtons, extent, tabXs[i], 0.265f,
+                             phoneWidth * 0.135f, shortSide * 0.085f,
+                             shortSide * 0.014f);
+        if (i == page) {
+            appendHudRoundedRect(phoneAccents, extent, tabXs[i], 0.265f,
+                                 phoneWidth * 0.135f, shortSide * 0.085f,
+                                 shortSide * 0.014f);
+        }
+        appendHudOutline(phoneAccents, extent, tabXs[i], 0.265f,
+                         phoneWidth * 0.135f, shortSide * 0.085f, line);
+        appendHudText(phoneLabels, extent, tabNames[i], tabXs[i], 0.265f,
+                      std::max(4.0f, shortSide * 0.009f));
+    }
+
+    auto addPhoneButton = [&](float x, float y, const char* text, float width) {
+        appendHudRoundedRect(phoneButtons, extent, x, y, phoneWidth * width,
+                             shortSide * 0.095f, shortSide * 0.016f);
+        appendHudOutline(phoneAccents, extent, x, y, phoneWidth * width,
+                         shortSide * 0.095f, line);
+        const float cell = std::min(shortSide * 0.0105f,
+            phoneWidth * (width - 0.03f) / static_cast<float>(
+                std::max(1, hudTextLineLength(text) * 4 - 1)));
+        appendHudText(phoneLabels, extent, text, x, y, cell);
+    };
+
+    if (page == 0) {
+        if (game.stockMarket().empty()) return;
+        const size_t tickerIndex = phoneUi.selectedTicker % game.stockMarket().size();
+        const StockTicker& ticker = game.stockMarket()[tickerIndex];
+        const std::string tickerText = "TICKER " + ticker.symbol + "  " +
+            std::to_string(tickerIndex + 1) + "/36";
+        const std::string priceText = "PRICE INR " + std::to_string(ticker.currentPrice);
+        const std::string sharesText = "SHARES OWNED " + std::to_string(ticker.sharesOwned);
+        appendHudText(phoneLabels, extent, "10 YEAR STOCK MARKET", 0.50f, 0.355f,
+                      shortSide * 0.009f);
+        appendHudText(phoneLabels, extent, tickerText.c_str(), 0.50f, 0.405f, shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, priceText.c_str(), 0.50f, 0.475f, shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, sharesText.c_str(), 0.50f, 0.545f, shortSide * 0.010f);
+        addPhoneButton(0.34f, 0.655f, "PREV TICKER", 0.28f);
+        addPhoneButton(0.66f, 0.655f, "NEXT TICKER", 0.28f);
+        addPhoneButton(0.34f, 0.765f, "BUY 10", 0.28f);
+        addPhoneButton(0.66f, 0.765f, "SELL 10", 0.28f);
+    } else if (page == 1) {
+        const std::string cashText = "CASH INR " +
+            std::to_string(static_cast<long long>(std::max(0.0, game.economy().cashInr)));
+        const std::string loanText = "LOAN INR " +
+            std::to_string(static_cast<long long>(game.economy().loanBalanceInr));
+        appendHudText(phoneLabels, extent, "BANK AND LOANS", 0.50f, 0.37f,
+                      shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, cashText.c_str(), 0.50f, 0.435f, shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, loanText.c_str(), 0.50f, 0.515f, shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, "INTEREST 9.5 PERCENT", 0.50f, 0.585f,
+                      shortSide * 0.009f);
+        addPhoneButton(0.50f, 0.735f, "TAKE INR 5,00,000 LOAN", 0.55f);
+    } else if (page == 2) {
+        const int vehicleIndex = phoneUi.selectedVehicleIndex >= 0 &&
+            static_cast<size_t>(phoneUi.selectedVehicleIndex) < game.vehicles().size()
+            ? phoneUi.selectedVehicleIndex : std::max(0, game.player().activeVehicleIndex);
+        std::string plate = "NO VEHICLE";
+        std::string status = "REGISTERED";
+        if (vehicleIndex >= 0 && static_cast<size_t>(vehicleIndex) < game.vehicles().size()) {
+            const VehicleInstance& vehicle = game.vehicles()[static_cast<size_t>(vehicleIndex)];
+            plate = vehicle.plateNumber;
+            status = vehicle.rtoRegistered ? "STATUS REGISTERED" : "STATUS UNREGISTERED";
+        }
+        appendHudText(phoneLabels, extent, "RTO REGISTRATION", 0.50f, 0.37f,
+                      shortSide * 0.010f);
+        const std::string plateText = "PLATE " + plate;
+        appendHudText(phoneLabels, extent, plateText.c_str(), 0.50f, 0.45f,
+                      shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, status.c_str(), 0.50f, 0.53f,
+                      shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, "RTO FEE INR 18500", 0.50f, 0.60f,
+                      shortSide * 0.009f);
+        addPhoneButton(0.50f, 0.735f, "REGISTER VEHICLE", 0.48f);
+    } else {
+        if (game.vehicleCatalog().empty()) return;
+        const size_t vehicleIndex = static_cast<size_t>(std::max(0, phoneUi.selectedVehicleIndex)) %
+                                    game.vehicleCatalog().size();
+        const VehicleSpec& spec = game.vehicleCatalog()[vehicleIndex];
+        appendHudText(phoneLabels, extent, "GARAGE CARS", 0.50f, 0.37f,
+                      shortSide * 0.010f);
+        const std::string carText = "CAR " + std::to_string(vehicleIndex + 1) + "/33";
+        std::string name = spec.displayName;
+        std::transform(name.begin(), name.end(), name.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        if (name.size() > 25) name.resize(25);
+        appendHudText(phoneLabels, extent, carText.c_str(), 0.50f, 0.43f,
+                      shortSide * 0.010f);
+        appendHudText(phoneLabels, extent, name.c_str(), 0.50f, 0.52f,
+                      std::min(shortSide * 0.010f,
+                          phoneWidth * 0.86f / static_cast<float>(std::max<size_t>(1, name.size() * 4))));
+        addPhoneButton(0.34f, 0.655f, "PREV CAR", 0.28f);
+        addPhoneButton(0.66f, 0.655f, "NEXT CAR", 0.28f);
+        addPhoneButton(0.50f, 0.765f, "SELECT / DRIVE", 0.44f);
+    }
+    if (!phoneUi.status.empty()) {
+        std::string status = phoneUi.status;
+        std::transform(status.begin(), status.end(), status.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        if (status.size() > 36) status.resize(36);
+        appendHudText(phoneLabels, extent, status.c_str(), 0.50f, 0.855f,
+                      std::min(shortSide * 0.0085f,
+                          phoneWidth * 0.92f / static_cast<float>(std::max<size_t>(1, status.size() * 4))));
+    }
 }
 }  // namespace
 
@@ -997,16 +1135,24 @@ bool VulkanRenderer::createHudVertexBuffer() {
     return true;
 }
 
-bool VulkanRenderer::updateHudVertexBuffer(const DriveVerseGame& game) {
+bool VulkanRenderer::updateHudVertexBuffer(const DriveVerseGame& game,
+                                           const MobilePhoneUiState& phoneUi) {
     std::vector<Vertex3D> top;
     std::vector<Vertex3D> controls;
     std::vector<Vertex3D> gas;
     std::vector<Vertex3D> brake;
     std::vector<Vertex3D> accents;
     std::vector<Vertex3D> labels;
-    buildHudGeometry(game, swapchainExtent_, top, controls, gas, brake, accents, labels);
+    std::vector<Vertex3D> phoneBackground;
+    std::vector<Vertex3D> phoneButtons;
+    std::vector<Vertex3D> phoneAccents;
+    std::vector<Vertex3D> phoneLabels;
+    buildHudGeometry(game, swapchainExtent_, top, controls, gas, brake, accents, labels,
+                     phoneUi, phoneBackground, phoneButtons, phoneAccents, phoneLabels);
     const size_t totalVertices = top.size() + controls.size() + gas.size() +
-                                 brake.size() + accents.size() + labels.size();
+                                 brake.size() + accents.size() + labels.size() +
+                                 phoneBackground.size() + phoneButtons.size() +
+                                 phoneAccents.size() + phoneLabels.size();
     const VkDeviceSize size = static_cast<VkDeviceSize>(totalVertices * sizeof(Vertex3D));
     if (size > hudVertexBufferSize_) {
         DV_LOGE("HUD geometry exceeds allocated buffer capacity");
@@ -1019,11 +1165,19 @@ bool VulkanRenderer::updateHudVertexBuffer(const DriveVerseGame& game) {
     hudBrakeVertexCount_ = static_cast<uint32_t>(brake.size());
     hudAccentVertexCount_ = static_cast<uint32_t>(accents.size());
     hudLabelVertexCount_ = static_cast<uint32_t>(labels.size());
+    hudPhoneBackgroundVertexCount_ = static_cast<uint32_t>(phoneBackground.size());
+    hudPhoneButtonVertexCount_ = static_cast<uint32_t>(phoneButtons.size());
+    hudPhoneAccentVertexCount_ = static_cast<uint32_t>(phoneAccents.size());
+    hudPhoneLabelVertexCount_ = static_cast<uint32_t>(phoneLabels.size());
     top.insert(top.end(), controls.begin(), controls.end());
     top.insert(top.end(), gas.begin(), gas.end());
     top.insert(top.end(), brake.begin(), brake.end());
     top.insert(top.end(), accents.begin(), accents.end());
     top.insert(top.end(), labels.begin(), labels.end());
+    top.insert(top.end(), phoneBackground.begin(), phoneBackground.end());
+    top.insert(top.end(), phoneButtons.begin(), phoneButtons.end());
+    top.insert(top.end(), phoneAccents.begin(), phoneAccents.end());
+    top.insert(top.end(), phoneLabels.begin(), phoneLabels.end());
 
     void* dst = nullptr;
     if (vkMapMemory(device_, hudVertexMemory_, 0, size, 0, &dst) != VK_SUCCESS) return false;
@@ -1606,11 +1760,12 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
     return true;
 }
 
-void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) {
+void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
+                                 const MobilePhoneUiState& phoneUi) {
     if (!initialized_) return;
 
     vkWaitForFences(device_, 1, &inFlightFence_, VK_TRUE, UINT64_MAX);
-    if (!updateHudVertexBuffer(game)) return;
+    if (!updateHudVertexBuffer(game, phoneUi)) return;
     ++frameNumber_;
     if (frameNumber_ % 60u == 0u) {
         for (auto model = gltfModels_.begin(); model != gltfModels_.end();) {
@@ -1853,12 +2008,24 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime) 
     const uint32_t brakeFirst = gasFirst + hudGasVertexCount_;
     const uint32_t accentsFirst = brakeFirst + hudBrakeVertexCount_;
     const uint32_t labelsFirst = accentsFirst + hudAccentVertexCount_;
+    const uint32_t phoneBackgroundFirst = labelsFirst + hudLabelVertexCount_;
+    const uint32_t phoneButtonsFirst = phoneBackgroundFirst + hudPhoneBackgroundVertexCount_;
+    const uint32_t phoneAccentsFirst = phoneButtonsFirst + hudPhoneButtonVertexCount_;
+    const uint32_t phoneLabelsFirst = phoneAccentsFirst + hudPhoneAccentVertexCount_;
     drawHudGroup(hudTopVertexCount_, 0, {0.025f, 0.065f, 0.095f}, 0.82f);
     drawHudGroup(hudControlVertexCount_, controlsFirst, {0.045f, 0.12f, 0.17f}, 0.58f);
     drawHudGroup(hudGasVertexCount_, gasFirst, {0.04f, 0.42f, 0.17f}, 0.76f);
     drawHudGroup(hudBrakeVertexCount_, brakeFirst, {0.62f, 0.08f, 0.075f}, 0.76f);
     drawHudGroup(hudAccentVertexCount_, accentsFirst, {0.36f, 0.76f, 0.90f}, 0.86f);
     drawHudGroup(hudLabelVertexCount_, labelsFirst, {0.92f, 0.97f, 1.0f}, 0.98f);
+    drawHudGroup(hudPhoneBackgroundVertexCount_, phoneBackgroundFirst,
+                 {0.012f, 0.025f, 0.045f}, 0.88f);
+    drawHudGroup(hudPhoneButtonVertexCount_, phoneButtonsFirst,
+                 {0.035f, 0.095f, 0.14f}, 0.98f);
+    drawHudGroup(hudPhoneAccentVertexCount_, phoneAccentsFirst,
+                 {0.20f, 0.68f, 0.84f}, 0.90f);
+    drawHudGroup(hudPhoneLabelVertexCount_, phoneLabelsFirst,
+                 {0.90f, 0.96f, 1.0f}, 1.0f);
 
     vkCmdEndRenderPass(cmd);
     vkEndCommandBuffer(cmd);

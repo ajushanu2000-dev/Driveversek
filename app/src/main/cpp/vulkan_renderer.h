@@ -13,7 +13,9 @@
 #endif
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -25,6 +27,14 @@ struct Vertex3D {
     float pos[3];
     float normal[3];
     float uv[2] = {0.0f, 0.0f};
+};
+
+struct MobilePhoneUiState {
+    bool open = false;
+    uint32_t page = 0;
+    size_t selectedTicker = 0;
+    int selectedVehicleIndex = 0;
+    std::string status;
 };
 
 // Strictly 128 bytes to guarantee compatibility with all Android Vulkan 1.1 GPUs
@@ -44,7 +54,8 @@ public:
 
 #ifdef __ANDROID__
     bool initialize(ANativeWindow* window, AAssetManager* assetManager);
-    void renderFrame(const DriveVerseGame& game, float elapsedTime);
+    void renderFrame(const DriveVerseGame& game, float elapsedTime,
+                     const MobilePhoneUiState& phoneUi);
     void shutdown();
 #else
     bool initializeHeadless();
@@ -130,6 +141,10 @@ private:
     uint32_t hudBrakeVertexCount_ = 0;
     uint32_t hudAccentVertexCount_ = 0;
     uint32_t hudLabelVertexCount_ = 0;
+    uint32_t hudPhoneBackgroundVertexCount_ = 0;
+    uint32_t hudPhoneButtonVertexCount_ = 0;
+    uint32_t hudPhoneAccentVertexCount_ = 0;
+    uint32_t hudPhoneLabelVertexCount_ = 0;
     AAssetManager* assetManager_ = nullptr;
     uint64_t frameNumber_ = 0;
     std::unordered_map<std::string, bool> glbAssetAvailable_;
@@ -141,7 +156,7 @@ private:
     bool createDepthResources();
     bool createCubeVertexBuffer();
     bool createHudVertexBuffer();
-    bool updateHudVertexBuffer(const DriveVerseGame& game);
+    bool updateHudVertexBuffer(const DriveVerseGame& game, const MobilePhoneUiState& phoneUi);
     bool createGraphicsPipeline(AAssetManager* mgr);
     bool createTextureResources();
     bool createHostBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,

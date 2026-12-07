@@ -8,6 +8,8 @@
 - **Mobile Stock Market & Economy**: 131,400+ 10-year daily price points across 36 tickers, buy/sell trading, RTO registration, Bank Loans, Hitchhiking, and GT-R Police Patrol chase/arrest.
 - **World GLB Models**: Stadium, cathedral, airport, C-17, forest trees, cupmarked stones, football characters, and the WAP-7 locomotive load their matching GLB assets and scale to their world bounds.
 - **Mobile Driving HUD**: Live speed, gear, INR balance and vehicle name, with a steering joystick, separate gas/reverse pedals, and touch actions for vehicle entry, doors, camera, lights, lift, and stocks.
+- **Interactive Phone Apps**: HUD phone opens stock trading, bank loans, RTO registration, and a 33-vehicle garage backed by the game state.
+- **Procedural Sound**: Android AAudio generates engine, horn, and door-latch sounds without bundled audio files.
 - **Vulkan 1.1 Pipeline**: `D32_SFLOAT` depth buffer, 3D VBO, GLSL 450 PBR + ACES Filmic tone mapping + wind-waving grass shaders.
 
 ## Adding Your 3D Assets

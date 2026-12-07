@@ -47,6 +47,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror \
             app/src/main/cpp/driveverse_game.cpp \
             app/src/main/cpp/glb_asset_loader.cpp \
+            app/src/main/cpp/procedural_audio.cpp \
             tests/test_driveverse.cpp -o /tmp/test_driveverse
           /tmp/test_driveverse
 

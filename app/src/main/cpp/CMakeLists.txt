@@ -39,6 +39,7 @@ target_include_directories(native_app_glue PUBLIC
 add_library(driveverse_vulkan SHARED
     driveverse_game.cpp
     glb_asset_loader.cpp
+    procedural_audio.cpp
     vulkan_renderer.cpp
     main.cpp
 )
@@ -52,11 +53,13 @@ set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_o
 find_library(log-lib log)
 find_library(android-lib android)
 find_library(vulkan-lib vulkan)
+find_library(aaudio-lib aaudio)
 
 target_link_libraries(driveverse_vulkan
     native_app_glue
     tinygltf
     ${vulkan-lib}
+    ${aaudio-lib}
     ${android-lib}
     ${log-lib}
 )

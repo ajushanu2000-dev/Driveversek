@@ -1,4 +1,5 @@
 #include "driveverse_game.h"
+#include "procedural_audio.h"
 #include "vulkan_renderer.h"
 
 #ifdef __ANDROID__
@@ -15,21 +16,92 @@ namespace {
 struct EngineAppState {
     driveverse::DriveVerseGame game;
     driveverse::VulkanRenderer renderer;
+    driveverse::ProceduralAudio audio;
     driveverse::InputState input;
     bool active = false;
-    bool phoneStockMarketOpen = false;
-    size_t selectedStockTicker = 0;
+    driveverse::MobilePhoneUiState phoneUi{false, 0, 0, 0};
     float lastTouchX = 0.0f;
     float lastTouchY = 0.0f;
     int32_t joystickPointerId = -1;
     int32_t gasPointerId = -1;
     int32_t brakePointerId = -1;
+    int32_t hornPointerId = -1;
     int32_t lookPointerId = -1;
     float joystickX = 0.0f;
     float joystickY = 0.0f;
     int32_t screenW = 1280;
     int32_t screenH = 720;
 };
+
+void handlePhoneTap(EngineAppState& state, float nx, float ny) {
+    if (nx > 0.85f && ny >= 0.58f && ny < 0.665f) {
+        state.phoneUi.open = false;
+        return;
+    }
+    if (nx > 0.78f && ny < 0.20f) {
+        state.phoneUi.open = false;
+        return;
+    }
+
+    if (ny >= 0.22f && ny <= 0.31f) {
+        const float tabCenters[] = {0.27f, 0.42f, 0.57f, 0.72f};
+        for (size_t tab = 0; tab < 4; ++tab) {
+            if (std::abs(nx - tabCenters[tab]) < 0.07f) {
+                state.phoneUi.page = static_cast<uint32_t>(tab);
+                state.phoneUi.status.clear();
+                return;
+            }
+        }
+    }
+
+    if (state.phoneUi.page == 0) {
+        const size_t tickerCount = state.game.stockMarket().size();
+        if (tickerCount == 0) return;
+        const size_t ticker = state.phoneUi.selectedTicker % tickerCount;
+        if (ny >= 0.60f && ny < 0.71f) {
+            if (nx < 0.50f) {
+                state.phoneUi.selectedTicker = (ticker + tickerCount - 1) % tickerCount;
+            } else {
+                state.phoneUi.selectedTicker = (ticker + 1) % tickerCount;
+            }
+        } else if (ny >= 0.71f && ny < 0.82f) {
+            const bool succeeded = nx < 0.50f
+                ? state.game.buyStock(ticker, 10)
+                : state.game.sellStock(ticker, 10);
+            state.phoneUi.status = succeeded
+                ? (nx < 0.50f ? "BOUGHT 10 SHARES" : "SOLD 10 SHARES")
+                : (nx < 0.50f ? "BUY FAILED: CHECK CASH" : "SELL FAILED: LOW SHARES");
+        }
+    } else if (state.phoneUi.page == 1) {
+        if (ny >= 0.68f && ny < 0.81f) {
+            state.phoneUi.status = state.game.takeBankLoan(500000.0)
+                ? "LOAN APPROVED: INR 500000" : "LOAN REQUEST REJECTED";
+        }
+    } else if (state.phoneUi.page == 2) {
+        if (ny >= 0.68f && ny < 0.81f) {
+            const int activeVehicle = state.game.player().activeVehicleIndex;
+            const int vehicleIndex = activeVehicle >= 0
+                ? activeVehicle : state.phoneUi.selectedVehicleIndex;
+            state.phoneUi.status = state.game.registerVehicleAtRTO(vehicleIndex)
+                ? "VEHICLE REGISTERED" : "RTO FAILED: CHECK CASH/STATUS";
+        }
+    } else if (state.phoneUi.page == 3) {
+        const size_t vehicleCount = state.game.vehicleCatalog().size();
+        if (vehicleCount == 0) return;
+        const size_t selected = static_cast<size_t>(
+            std::max(0, state.phoneUi.selectedVehicleIndex)) % vehicleCount;
+        if (ny >= 0.60f && ny < 0.71f) {
+            state.phoneUi.selectedVehicleIndex = static_cast<int>(
+                nx < 0.50f ? (selected + vehicleCount - 1) % vehicleCount
+                           : (selected + 1) % vehicleCount);
+            state.phoneUi.status.clear();
+        } else if (ny >= 0.71f && ny < 0.82f) {
+            const bool succeeded = state.game.selectVehicleForPlayer(
+                state.phoneUi.selectedVehicleIndex);
+            state.phoneUi.status = succeeded ? "VEHICLE SELECTED" : "VEHICLE SELECTION FAILED";
+        }
+    }
+}
 
 int32_t handleInputEvent(android_app* app, AInputEvent* event) {
     auto* state = static_cast<EngineAppState*>(app->userData);
@@ -43,7 +115,9 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         state->joystickPointerId = -1;
         state->gasPointerId = -1;
         state->brakePointerId = -1;
+        state->hornPointerId = -1;
         state->lookPointerId = -1;
+        state->audio.setHornEnabled(false);
         state->joystickX = state->joystickY = 0.0f;
         state->input.moveForward = state->input.moveRight = 0.0f;
         state->input.lookDeltaX = state->input.lookDeltaY = 0.0f;
@@ -70,14 +144,17 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         const float y = AMotionEvent_getY(event, pointerIndex);
         const float nx = x / static_cast<float>(std::max(1, state->screenW));
         const float ny = y / static_cast<float>(std::max(1, state->screenH));
-        if (nx < 0.32f && ny > 0.60f) {
+        if (state->phoneUi.open) {
+            handlePhoneTap(*state, nx, ny);
+            return 1;
+        } else if (nx < 0.32f && ny > 0.60f) {
             state->joystickPointerId = pointerId;
         } else if (ny > 0.75f && nx >= 0.64f && nx < 0.76f) {
             state->gasPointerId = pointerId;
         } else if (ny > 0.75f && nx >= 0.76f && nx < 0.88f) {
             state->brakePointerId = pointerId;
-        } else if (nx > 0.88f && ny >= 0.155f && ny < 0.755f) {
-            const int button = static_cast<int>((ny - 0.155f) / 0.10f);
+        } else if (nx > 0.85f && ny >= 0.155f && ny < 0.75f) {
+            const int button = static_cast<int>((ny - 0.155f) / 0.085f);
             switch (button) {
                 case 0:
                     state->input.interactEnterExit = true;
@@ -96,12 +173,24 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
                     state->input.askForLift = true;
                     break;
                 case 5:
-                    state->phoneStockMarketOpen = !state->phoneStockMarketOpen;
-                    if (state->phoneStockMarketOpen) {
-                        state->game.buyStock(state->selectedStockTicker, 10);
-                        state->selectedStockTicker =
-                            (state->selectedStockTicker + 1) % state->game.stockMarket().size();
+                    state->phoneUi.open = true;
+                    state->phoneUi.page = 0;
+                    state->phoneUi.status.clear();
+                    state->joystickPointerId = -1;
+                    state->gasPointerId = -1;
+                    state->brakePointerId = -1;
+                    state->lookPointerId = -1;
+                    state->joystickX = state->joystickY = 0.0f;
+                    state->input.moveForward = state->input.moveRight = 0.0f;
+                    state->input.lookDeltaX = state->input.lookDeltaY = 0.0f;
+                    if (state->hornPointerId >= 0) {
+                        state->hornPointerId = -1;
+                        state->audio.setHornEnabled(false);
                     }
+                    break;
+                case 6:
+                    state->hornPointerId = pointerId;
+                    state->audio.setHornEnabled(true);
                     break;
                 default:
                     break;
@@ -116,6 +205,7 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
     }
 
     if (action == AMOTION_EVENT_ACTION_MOVE) {
+        if (state->phoneUi.open) return 1;
         for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) {
             const int32_t id = AMotionEvent_getPointerId(event, i);
             const float x = AMotionEvent_getX(event, i);
@@ -146,6 +236,10 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         }
         if (pointerId == state->gasPointerId) state->gasPointerId = -1;
         if (pointerId == state->brakePointerId) state->brakePointerId = -1;
+        if (pointerId == state->hornPointerId) {
+            state->hornPointerId = -1;
+            state->audio.setHornEnabled(false);
+        }
         if (pointerId == state->lookPointerId) state->lookPointerId = -1;
         updateMovement();
         return 1;
@@ -164,6 +258,9 @@ void handleAppCmd(android_app* app, int32_t cmd) {
                 state->screenH = ANativeWindow_getHeight(app->window);
                 if (state->renderer.initialize(app->window, app->activity->assetManager)) {
                     state->active = true;
+                    if (!state->audio.initialize()) {
+                        DV_LOGI("Procedural audio unavailable; continuing without sound");
+                    }
                     DV_LOGI("DriveVerse Vulkan 1.1 initialized (%dx%d), %zu vehicles, %zu static meshes",
                             state->screenW, state->screenH,
                             state->game.vehicles().size(), state->game.staticMeshes().size());
@@ -172,7 +269,20 @@ void handleAppCmd(android_app* app, int32_t cmd) {
             break;
         case APP_CMD_TERM_WINDOW:
             state->active = false;
+            state->audio.shutdown();
             state->renderer.shutdown();
+            break;
+        case APP_CMD_PAUSE:
+            state->active = false;
+            state->audio.shutdown();
+            break;
+        case APP_CMD_RESUME:
+            if (app->window && state->renderer.isInitialized()) {
+                state->active = true;
+                if (!state->audio.initialize()) {
+                    DV_LOGI("Procedural audio unavailable after resume");
+                }
+            }
             break;
         default:
             break;
@@ -197,6 +307,7 @@ void android_main(struct android_app* app) {
                                 reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
             if (app->destroyRequested) {
+                state.audio.shutdown();
                 state.renderer.shutdown();
                 return;
             }
@@ -208,7 +319,20 @@ void android_main(struct android_app* app) {
             prevTime = now;
             elapsed += dt;
 
+            const driveverse::HandIKPhase handIKBefore = state.game.player().handIK.phase;
             state.game.update(dt, state.input);
+            if (handIKBefore == driveverse::HandIKPhase::ReachingHandle &&
+                state.game.player().handIK.phase == driveverse::HandIKPhase::MovingDoor) {
+                state.audio.playDoorLatch();
+            }
+            const int activeVehicle = state.game.player().activeVehicleIndex;
+            if (activeVehicle >= 0 &&
+                static_cast<size_t>(activeVehicle) < state.game.vehicles().size()) {
+                state.audio.setEngineRpm(
+                    state.game.vehicles()[static_cast<size_t>(activeVehicle)].engineRpm);
+            } else {
+                state.audio.setEngineRpm(0.0f);
+            }
             // Reset one-shot touch triggers after frame step
             state.input.interactEnterExit = false;
             state.input.triggerHandIKDoor = false;
@@ -218,7 +342,7 @@ void android_main(struct android_app* app) {
             state.input.lookDeltaX = 0.0f;
             state.input.lookDeltaY = 0.0f;
 
-            state.renderer.renderFrame(state.game, elapsed);
+            state.renderer.renderFrame(state.game, elapsed, state.phoneUi);
         }
     }
 }

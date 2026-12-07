@@ -938,6 +938,25 @@ bool DriveVerseGame::enterOrExitNearestVehicle() {
     return true;
 }
 
+bool DriveVerseGame::selectVehicleForPlayer(int vehicleIndex) {
+    if (vehicleIndex < 0 || static_cast<size_t>(vehicleIndex) >= vehicles_.size()) return false;
+    if (player_.activeVehicleIndex == vehicleIndex) return true;
+
+    if (player_.activeVehicleIndex >= 0) {
+        VehicleInstance& previous = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+        previous.isPlayerControlled = false;
+        previous.isTrafficAI = false;
+    }
+
+    VehicleInstance& selected = vehicles_[static_cast<size_t>(vehicleIndex)];
+    selected.isPlayerControlled = true;
+    selected.isTrafficAI = false;
+    player_.activeVehicleIndex = vehicleIndex;
+    player_.position = selected.position;
+    player_.yawRad = selected.yawRad;
+    return true;
+}
+
 bool DriveVerseGame::askForLift() {
     for (size_t i = 0; i < vehicles_.size(); ++i) {
         if (vehicles_[i].offeringLift && length(vehicles_[i].position - player_.position) < 18.0f) {
@@ -968,6 +987,7 @@ bool DriveVerseGame::refuelPlayerVehicle(float liters) {
 
 bool DriveVerseGame::registerVehicleAtRTO(int vehicleIndex) {
     if (vehicleIndex < 0 || static_cast<size_t>(vehicleIndex) >= vehicles_.size()) return false;
+    if (vehicles_[static_cast<size_t>(vehicleIndex)].rtoRegistered) return false;
     constexpr double kRtoFee = 18500.0;
     if (economy_.cashInr < kRtoFee) return false;
     economy_.cashInr -= kRtoFee;

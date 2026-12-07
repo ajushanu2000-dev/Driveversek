@@ -108,9 +108,19 @@ int main() {
     game.update(0.016f, idleInput);
     assert(game.petrolStation().tankerArrivedToday);
     assert(game.registerVehicleAtRTO(0));
+    const double cashAfterRegistration = game.economy().cashInr;
+    assert(!game.registerVehicleAtRTO(0));
+    assert(game.economy().cashInr == cashAfterRegistration);
     assert(game.takeBankLoan(500000.0));
 
-    // 9. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
+    // 9. Verify garage selection enters any catalog vehicle and hands control over cleanly.
+    assert(game.selectVehicleForPlayer(32));
+    assert(game.player().activeVehicleIndex == 32);
+    assert(game.vehicles()[32].isPlayerControlled);
+    assert(!game.vehicles()[0].isPlayerControlled);
+    assert(game.selectVehicleForPlayer(0));
+
+    // 10. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
     std::vector<RenderBoxInstance> boxes;
     game.buildRenderInstances(boxes);
     assert(boxes.size() > 600);
@@ -131,7 +141,7 @@ int main() {
     }
     assert(clearcoatCount >= 33);
 
-    // 10. Verify mapped world assets use actual GLB instances.
+    // 11. Verify mapped world assets use actual GLB instances.
     const std::set<std::string> expectedWorldAssets = {
         "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
         "boeing_c17b_globemaster.glb", "forest_trees_scene.glb", "cupmarked_stone.glb",
@@ -148,7 +158,7 @@ int main() {
         if (mesh.assetModelInstance) assert(!mesh.assetFile.empty());
     }
 
-    // 11. Verify 4K GLB 2.0 binary container parser
+    // 12. Verify 4K GLB 2.0 binary container parser
     const std::string jsonStr = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"mimeType\":\"image/png\",\"name\":\"4096_albedo\"}]}";
     std::vector<uint8_t> mockGlb;
     auto pushU32 = [&](uint32_t v) {

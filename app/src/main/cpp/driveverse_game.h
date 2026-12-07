@@ -430,6 +430,7 @@ public:
     Vec3 computeDoorHandleWorldPos(const VehicleInstance& veh, int doorIdx) const;
     bool triggerNearestDoorHandIK();
     bool enterOrExitNearestVehicle();
+    bool selectVehicleForPlayer(int vehicleIndex);
     bool askForLift();
     bool refuelPlayerVehicle(float liters);
     bool registerVehicleAtRTO(int vehicleIndex);
