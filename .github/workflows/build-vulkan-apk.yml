@@ -39,6 +39,8 @@ jobs:
           mkdir -p app/src/main/assets/shaders
           "${GLSLC}" app/src/main/shaders/pbr_aces.vert -o app/src/main/assets/shaders/pbr_aces.vert.spv
           "${GLSLC}" app/src/main/shaders/pbr_aces.frag -o app/src/main/assets/shaders/pbr_aces.frag.spv
+          "${GLSLC}" app/src/main/shaders/hud.vert -o app/src/main/assets/shaders/hud.vert.spv
+          "${GLSLC}" app/src/main/shaders/hud.frag -o app/src/main/assets/shaders/hud.frag.spv
 
       - name: Run C++17 4K Engine Verification Tests
         run: |

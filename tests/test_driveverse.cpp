@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <string>
@@ -86,14 +87,30 @@ int main() {
     assert(maxSpeedObserved <= 350.01f);
     assert(maxSpeedObserved > 320.0f);
 
-    // 7. Verify Morning Petrol Tanker auto-refill at 06:00 AM, RTO registration, Bank Loan
+    // 7. Verify the red brake/reverse input brakes to a stop, then drives backward.
+    InputState reverseInput{};
+    reverseInput.moveForward = -1.0f;
+    for (int step = 0; step < 1200 &&
+         !(game.vehicles()[0].isReversing && game.vehicles()[0].speedKmh > 0.1f); ++step) {
+        game.update(0.02f, reverseInput);
+    }
+    assert(game.vehicles()[0].isReversing);
+    const VehicleInstance& reversingVehicle = game.vehicles()[0];
+    const Vec3 reverseStart = reversingVehicle.position;
+    const float reverseYaw = reversingVehicle.yawRad;
+    for (int step = 0; step < 100; ++step) game.update(0.02f, reverseInput);
+    const Vec3 reverseDisplacement = game.vehicles()[0].position - reverseStart;
+    const Vec3 backward{ -std::sin(reverseYaw), 0.0f, -std::cos(reverseYaw) };
+    assert(dot(reverseDisplacement, backward) > 0.1f);
+
+    // 8. Verify Morning Petrol Tanker auto-refill at 06:00 AM, RTO registration, Bank Loan
     game.setTimeOfDayHours(6.05f);
     game.update(0.016f, idleInput);
     assert(game.petrolStation().tankerArrivedToday);
     assert(game.registerVehicleAtRTO(0));
     assert(game.takeBankLoan(500000.0));
 
-    // 8. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
+    // 9. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
     std::vector<RenderBoxInstance> boxes;
     game.buildRenderInstances(boxes);
     assert(boxes.size() > 600);
@@ -101,14 +118,37 @@ int main() {
     for (const RenderBoxInstance& box : boxes) {
         if (!box.assetFile.empty()) vehicleModelAssets.insert(box.assetFile);
     }
-    assert(vehicleModelAssets.size() == game.vehicleCatalog().size());
+    std::set<std::string> expectedVehicleAssets;
+    for (const VehicleSpec& spec : game.vehicleCatalog()) {
+        expectedVehicleAssets.insert(spec.assetFile);
+    }
+    for (const std::string& asset : expectedVehicleAssets) {
+        assert(vehicleModelAssets.count(asset) == 1);
+    }
     int clearcoatCount = 0;
     for (const auto& b : boxes) {
         if (b.clearcoat > 0.5f) clearcoatCount++;
     }
     assert(clearcoatCount >= 33);
 
-    // 9. Verify 4K GLB 2.0 binary container parser
+    // 10. Verify mapped world assets use actual GLB instances.
+    const std::set<std::string> expectedWorldAssets = {
+        "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
+        "boeing_c17b_globemaster.glb", "forest_trees_scene.glb", "cupmarked_stone.glb",
+        "football_player.glb", "wap7_indian_locomotive.glb"
+    };
+    for (const std::string& asset : expectedWorldAssets) {
+        assert(vehicleModelAssets.count(asset) == 1);
+        std::ifstream modelFile("app/src/main/assets/" + asset, std::ios::binary);
+        uint8_t header[12]{};
+        assert(modelFile.read(reinterpret_cast<char*>(header), sizeof(header)));
+        assert(GlbAssetLoader::inspectBuffer(asset, header, sizeof(header)).validGlb);
+    }
+    for (const StaticMesh& mesh : game.staticMeshes()) {
+        if (mesh.assetModelInstance) assert(!mesh.assetFile.empty());
+    }
+
+    // 11. Verify 4K GLB 2.0 binary container parser
     const std::string jsonStr = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"mimeType\":\"image/png\",\"name\":\"4096_albedo\"}]}";
     std::vector<uint8_t> mockGlb;
     auto pushU32 = [&](uint32_t v) {

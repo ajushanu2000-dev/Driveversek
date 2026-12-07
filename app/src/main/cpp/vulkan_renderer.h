@@ -123,7 +123,12 @@ private:
     uint32_t cubeVertexCount_ = 0;
     VkBuffer hudVertexBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory hudVertexMemory_ = VK_NULL_HANDLE;
-    uint32_t hudBackgroundVertexCount_ = 0;
+    VkDeviceSize hudVertexBufferSize_ = 0;
+    uint32_t hudTopVertexCount_ = 0;
+    uint32_t hudControlVertexCount_ = 0;
+    uint32_t hudGasVertexCount_ = 0;
+    uint32_t hudBrakeVertexCount_ = 0;
+    uint32_t hudAccentVertexCount_ = 0;
     uint32_t hudLabelVertexCount_ = 0;
     AAssetManager* assetManager_ = nullptr;
     uint64_t frameNumber_ = 0;
@@ -136,6 +141,7 @@ private:
     bool createDepthResources();
     bool createCubeVertexBuffer();
     bool createHudVertexBuffer();
+    bool updateHudVertexBuffer(const DriveVerseGame& game);
     bool createGraphicsPipeline(AAssetManager* mgr);
     bool createTextureResources();
     bool createHostBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,

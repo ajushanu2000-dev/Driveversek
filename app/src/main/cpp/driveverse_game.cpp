@@ -241,7 +241,8 @@ void DriveVerseGame::buildStaticCityWorld() {
     uint32_t nextId = 1;
     auto push = [&](const std::string& name, const std::string& zone, MeshKind kind,
                     Vec3 pos, Vec3 scale, Vec3 color, float rough = 0.7f,
-                    float metal = 0.05f, float wind = 0.0f, float yaw = 0.0f) {
+                    float metal = 0.05f, float wind = 0.0f, float yaw = 0.0f,
+                    const std::string& assetFile = "", bool assetModelInstance = false) {
         StaticMesh m;
         m.id = nextId++;
         m.name = name;
@@ -284,6 +285,8 @@ void DriveVerseGame::buildStaticCityWorld() {
         m.roughness = rough;
         m.metallic = metal;
         m.windStrength = wind;
+        m.assetFile = assetFile;
+        m.assetModelInstance = assetModelInstance;
         staticMeshes_.push_back(m);
     };
 
@@ -377,33 +380,44 @@ void DriveVerseGame::buildStaticCityWorld() {
     push("DirtBridge_Span", "CathedralDistrict", MeshKind::Bridge,
          {210.0f, 1.5f, 40.0f}, {60.0f, 1.0f, 14.0f}, {0.48f, 0.36f, 0.22f}, 0.95f);
     push("GrandCathedral_Nave", "CathedralDistrict", MeshKind::Cathedral,
-         {290.0f, 16.0f, 40.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f);
+         {290.0f, 16.0f, 40.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f,
+         0.05f, 0.0f, 0.0f, "cathedral_mc.glb", true);
     push("GrandCathedral_BellTowerL", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 28.0f, 28.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f);
+         {268.0f, 28.0f, 28.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
+         0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_BellTowerR", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 28.0f, 52.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f);
+         {268.0f, 28.0f, 52.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
+         0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_SpireL", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 62.0f, 28.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f);
+         {268.0f, 62.0f, 28.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
+         0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_SpireR", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 62.0f, 52.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f);
+         {268.0f, 62.0f, 52.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
+         0.0f, 0.0f, "cathedral_mc.glb");
     for (int col = 0; col < 6; ++col) {
         push("GrandCathedral_Buttress_" + std::to_string(col + 1), "CathedralDistrict", MeshKind::Cathedral,
              {274.0f + static_cast<float>(col) * 6.5f, 10.0f, 25.0f},
-             {2.2f, 20.0f, 3.0f}, {0.78f, 0.74f, 0.66f}, 0.8f);
+                 {2.2f, 20.0f, 3.0f}, {0.78f, 0.74f, 0.66f}, 0.8f,
+                 0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     }
 
     // 8. Solid Football Stadium: 4-side walls, 4K turf, lines, goalposts, LED boards (19 meshes)
     const Vec3 st{340.0f, 0.0f, -220.0f};
     push("Stadium_4K_Turf", "FootballStadium", MeshKind::StadiumTurf,
-         {st.x, 0.02f, st.z}, {108.0f, 0.1f, 70.0f}, {0.14f, 0.56f, 0.18f}, 0.9f);
+         {st.x, 12.0f, st.z}, {124.0f, 24.0f, 94.0f}, {0.14f, 0.56f, 0.18f}, 0.9f,
+         0.05f, 0.0f, 0.0f, "modern_stadium.glb", true);
     push("Stadium_Wall_North", "FootballStadium", MeshKind::StadiumWall,
-         {st.x, 12.0f, st.z - 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+         {st.x, 12.0f, st.z - 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f,
+         0.05f, 0.0f, 0.0f, "modern_stadium.glb");
     push("Stadium_Wall_South", "FootballStadium", MeshKind::StadiumWall,
-         {st.x, 12.0f, st.z + 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+         {st.x, 12.0f, st.z + 42.0f}, {124.0f, 24.0f, 10.0f}, {0.72f, 0.74f, 0.78f}, 0.6f,
+         0.05f, 0.0f, 0.0f, "modern_stadium.glb");
     push("Stadium_Wall_East", "FootballStadium", MeshKind::StadiumWall,
-         {st.x + 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+         {st.x + 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f,
+         0.05f, 0.0f, 0.0f, "modern_stadium.glb");
     push("Stadium_Wall_West", "FootballStadium", MeshKind::StadiumWall,
-         {st.x - 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f);
+         {st.x - 62.0f, 12.0f, st.z}, {10.0f, 24.0f, 94.0f}, {0.72f, 0.74f, 0.78f}, 0.6f,
+         0.05f, 0.0f, 0.0f, "modern_stadium.glb");
     push("Stadium_CenterLine", "FootballStadium", MeshKind::RoadLine,
          {st.x, 0.09f, st.z}, {0.3f, 0.02f, 64.0f}, {0.98f, 0.98f, 0.98f}, 0.5f);
     push("Stadium_Touchline_N", "FootballStadium", MeshKind::RoadLine,
@@ -440,14 +454,16 @@ void DriveVerseGame::buildStaticCityWorld() {
         float x = static_cast<float>(tx) * 28.0f + 14.0f;
         float z = 330.0f + static_cast<float>(tz) * 26.0f;
         push("ForestTree_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestTree,
-             {x, 6.5f, z}, {4.5f, 13.0f, 4.5f}, {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f);
+             {x, 6.5f, z}, {4.5f, 13.0f, 4.5f}, {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f,
+             0.0f, "forest_trees_scene.glb", true);
         push("ForestGrass4K_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestGrassPatch,
              {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f, 0.0f, 0.65f);
     }
     for (int c = 0; c < 6; ++c) {
         push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
              {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
-             {2.6f, 2.4f, 2.2f}, {0.50f, 0.49f, 0.46f}, 0.95f);
+             {2.6f, 2.4f, 2.2f}, {0.50f, 0.49f, 0.46f}, 0.95f,
+             0.05f, 0.0f, 0.0f, "cupmarked_stone.glb", true);
     }
 
     // 10. Railway Track + International Airport + Boeing C-17B (24 meshes)
@@ -459,20 +475,26 @@ void DriveVerseGame::buildStaticCityWorld() {
     push("Airport_Runway_Main", "InternationalAirport", MeshKind::Runway,
          {-420.0f, -0.02f, 200.0f}, {48.0f, 0.1f, 320.0f}, {0.17f, 0.18f, 0.20f}, 0.82f);
     push("Airport_Terminal", "InternationalAirport", MeshKind::Building,
-         {-480.0f, 9.0f, 200.0f}, {36.0f, 18.0f, 92.0f}, {0.82f, 0.86f, 0.90f}, 0.35f, 0.3f);
+         {-480.0f, 18.0f, 200.0f}, {140.0f, 36.0f, 200.0f}, {0.82f, 0.86f, 0.90f}, 0.35f, 0.3f,
+         0.0f, 0.0f, "international_airport.glb", true);
     push("Airport_ATC_Tower", "InternationalAirport", MeshKind::Building,
-         {-480.0f, 24.0f, 130.0f}, {10.0f, 48.0f, 10.0f}, {0.88f, 0.90f, 0.92f}, 0.3f, 0.35f);
+         {-480.0f, 24.0f, 130.0f}, {10.0f, 48.0f, 10.0f}, {0.88f, 0.90f, 0.92f}, 0.3f, 0.35f,
+         0.0f, 0.0f, "international_airport.glb");
     // Boeing C-17B Globemaster (Fuselage, Wings, Tail, 4 Engines = 7 meshes)
     push("Boeing_C17B_Fuselage", "InternationalAirport", MeshKind::Aircraft,
-         {-420.0f, 5.2f, 180.0f}, {6.8f, 6.2f, 53.0f}, {0.52f, 0.55f, 0.58f}, 0.45f, 0.55f);
+         {-420.0f, 8.0f, 180.0f}, {51.7f, 16.0f, 53.0f}, {0.52f, 0.55f, 0.58f}, 0.45f, 0.55f,
+         0.0f, 0.0f, "boeing_c17b_globemaster.glb", true);
     push("Boeing_C17B_Wings", "InternationalAirport", MeshKind::Aircraft,
-         {-420.0f, 7.4f, 182.0f}, {51.7f, 0.9f, 7.5f}, {0.50f, 0.53f, 0.56f}, 0.45f, 0.55f);
+         {-420.0f, 7.4f, 182.0f}, {51.7f, 0.9f, 7.5f}, {0.50f, 0.53f, 0.56f}, 0.45f, 0.55f,
+         0.0f, 0.0f, "boeing_c17b_globemaster.glb");
     push("Boeing_C17B_Tail", "InternationalAirport", MeshKind::Aircraft,
-         {-420.0f, 11.8f, 204.0f}, {1.2f, 11.0f, 6.8f}, {0.48f, 0.51f, 0.55f}, 0.45f, 0.55f);
+         {-420.0f, 11.8f, 204.0f}, {1.2f, 11.0f, 6.8f}, {0.48f, 0.51f, 0.55f}, 0.45f, 0.55f,
+         0.0f, 0.0f, "boeing_c17b_globemaster.glb");
     for (int e = 0; e < 4; ++e) {
         float ex = -420.0f + (e < 2 ? -15.0f + e * 6.5f : 8.5f + (e - 2) * 6.5f);
         push("Boeing_C17B_Engine_" + std::to_string(e + 1), "InternationalAirport", MeshKind::Aircraft,
-             {ex, 5.8f, 179.0f}, {2.4f, 2.4f, 4.6f}, {0.36f, 0.38f, 0.42f}, 0.35f, 0.7f);
+             {ex, 5.8f, 179.0f}, {2.4f, 2.4f, 4.6f}, {0.36f, 0.38f, 0.42f}, 0.35f, 0.7f,
+             0.0f, 0.0f, "boeing_c17b_globemaster.glb");
     }
 
     // 11. City Streetlight Poles (24 poles so total static meshes >= 325)
@@ -814,7 +836,7 @@ void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttl
         : 0.0f;
 
     // Automatic upshift trigger
-    if (veh.shiftTimer <= 0.0f && throttle > 0.25f &&
+    if (veh.shiftTimer <= 0.0f && !veh.isReversing && throttle > 0.25f &&
         veh.currentGear < spec.gearCount && veh.speedKmh >= gearTopKmh * 0.96f) {
         veh.currentGear++;
         veh.shiftTimer = spec.shiftCutSeconds;
@@ -823,7 +845,7 @@ void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttl
     }
 
     // Automatic downshift trigger
-    if (veh.shiftTimer <= 0.0f && veh.currentGear > 1 &&
+    if (veh.shiftTimer <= 0.0f && !veh.isReversing && veh.currentGear > 1 &&
         veh.speedKmh < prevGearTopKmh * 0.80f) {
         veh.currentGear--;
     }
@@ -845,7 +867,14 @@ void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttl
     } else {
         float gearFactor = 1.18f - 0.08f * static_cast<float>(veh.currentGear - 1);
         float netAccel = 0.0f;
-        if (throttle > 0.01f && veh.fuelPercent > 0.0f) {
+        if (veh.isReversing && throttle < -0.01f && veh.fuelPercent > 0.0f) {
+            netAccel = spec.accelMps2 * (-throttle) * 0.45f - aeroDrag;
+            veh.fuelPercent = std::max(0.0f, veh.fuelPercent - 0.008f * (-throttle) * dt);
+            veh.brakeLightsOn = false;
+        } else if (throttle > 0.01f && veh.isReversing) {
+            netAccel = -spec.brakeMps2 * throttle - aeroDrag;
+            veh.brakeLightsOn = true;
+        } else if (throttle > 0.01f && veh.fuelPercent > 0.0f) {
             netAccel = spec.accelMps2 * throttle * gearFactor - aeroDrag;
             veh.fuelPercent = std::max(0.0f, veh.fuelPercent - 0.008f * throttle * dt);
             veh.brakeLightsOn = false;
@@ -857,7 +886,16 @@ void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttl
             veh.brakeLightsOn = false;
         }
         speedMps = std::max(0.0f, speedMps + netAccel * dt);
-        veh.speedKmh = std::min(spec.topSpeedKmh, speedMps * kMpsToKmh);
+        if (speedMps < 0.05f) {
+            if (throttle < -0.01f) {
+                veh.isReversing = true;
+                veh.currentGear = 1;
+            } else if (throttle > 0.01f) {
+                veh.isReversing = false;
+            }
+        }
+        const float speedLimitKmh = veh.isReversing ? 35.0f : spec.topSpeedKmh;
+        veh.speedKmh = std::min(speedLimitKmh, speedMps * kMpsToKmh);
     }
 
     // Compute realistic engine RPM for current gear
@@ -1026,7 +1064,9 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         if (std::fabs(speedMps) > 0.05f) {
             v.yawRad += v.steerAngleRad * (speedMps / 4.2f) * dt;
         }
-        v.velocity = {std::sin(v.yawRad) * speedMps, 0.0f, std::cos(v.yawRad) * speedMps};
+        const float direction = v.isReversing ? -1.0f : 1.0f;
+        v.velocity = {std::sin(v.yawRad) * speedMps * direction, 0.0f,
+                      std::cos(v.yawRad) * speedMps * direction};
         v.position = v.position + v.velocity * dt;
         v.wheelSpinRad += (speedMps / 0.34f) * dt;
 
@@ -1219,9 +1259,12 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
     // 1. Static 4K world (352 meshes with per-surface 4K PBR material types)
     for (const auto& m : staticMeshes_) {
-        outBoxes.push_back({m.position, m.scale, m.yawRad, m.albedo,
-                            m.roughness, m.metallic, 0.0f, m.windStrength,
-                            m.materialType, 0.0f});
+        RenderBoxInstance box{m.position, m.scale, m.yawRad, m.albedo,
+                              m.roughness, m.metallic, 0.0f, m.windStrength,
+                              m.materialType, 0.0f};
+        box.assetFile = m.assetFile;
+        box.assetModelInstance = m.assetModelInstance;
+        outBoxes.push_back(std::move(box));
     }
 
     // 2. All 33 vehicles with 4K multi-part detail: clearcoat body, tinted glass cabin,
@@ -1317,9 +1360,12 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
     // 3. 24 Walking NPCs
     for (const auto& n : npcs_) {
-        outBoxes.push_back({n.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
-                            n.yawRad, n.shirtColor, 0.78f, 0.0f, 0.0f, 0.0f,
-                            MaterialType4K::SkinFabric4K, 0.0f});
+        RenderBoxInstance box{n.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
+                              n.yawRad, n.shirtColor, 0.78f, 0.0f, 0.0f, 0.0f,
+                              MaterialType4K::SkinFabric4K, 0.0f};
+        box.assetFile = "football_player.glb";
+        box.assetModelInstance = true;
+        outBoxes.push_back(std::move(box));
     }
 
     // 4. 5v5 Football players + Referee + Ball
@@ -1327,9 +1373,12 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         Vec3 col = (a.team == 0) ? Vec3{0.10f, 0.35f, 0.92f}
                  : (a.team == 1) ? Vec3{0.90f, 0.14f, 0.14f}
                                  : Vec3{0.95f, 0.90f, 0.15f};
-        outBoxes.push_back({a.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
-                            a.yawRad, col, 0.75f, 0.0f, 0.0f, 0.0f,
-                            MaterialType4K::SkinFabric4K, 0.0f});
+        RenderBoxInstance box{a.position + Vec3{0.0f, 0.9f, 0.0f}, {0.55f, 1.8f, 0.40f},
+                              a.yawRad, col, 0.75f, 0.0f, 0.0f, 0.0f,
+                              MaterialType4K::SkinFabric4K, 0.0f};
+        box.assetFile = "football_player.glb";
+        box.assetModelInstance = true;
+        outBoxes.push_back(std::move(box));
     }
     outBoxes.push_back({football_.ballPos, {0.48f, 0.48f, 0.48f}, 0.0f,
                         {0.98f, 0.98f, 0.98f}, 0.35f, 0.0f, 0.0f, 0.0f,
@@ -1339,15 +1388,23 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     for (int c = 0; c <= train_.coachCount; ++c) {
         Vec3 pos = train_.position - Vec3{static_cast<float>(c) * 23.0f, 0.0f, 0.0f};
         Vec3 col = (c == 0) ? Vec3{0.92f, 0.92f, 0.94f} : Vec3{0.14f, 0.36f, 0.78f};
-        outBoxes.push_back({pos, {21.5f, 3.6f, 3.2f}, 0.0f, col, 0.28f, 0.55f, 0.0f, 0.0f,
-                            MaterialType4K::CarClearcoat4K, 0.5f});
+        RenderBoxInstance box{pos, {21.5f, 3.6f, 3.2f}, 0.0f, col, 0.28f, 0.55f, 0.0f, 0.0f,
+                              MaterialType4K::CarClearcoat4K, 0.5f};
+        if (c == 0) {
+            box.assetFile = "wap7_indian_locomotive.glb";
+            box.assetModelInstance = true;
+        }
+        outBoxes.push_back(std::move(box));
     }
 
     // 6. Player + Active 2-Bone Hand-IK Arm Segments
     if (player_.activeVehicleIndex < 0) {
-        outBoxes.push_back({player_.position + Vec3{0.0f, 0.92f, 0.0f}, {0.55f, 1.84f, 0.42f},
-                            player_.yawRad, {0.16f, 0.62f, 0.88f}, 0.7f, 0.0f, 0.0f, 0.0f,
-                            MaterialType4K::SkinFabric4K, 0.0f});
+        RenderBoxInstance playerBox{player_.position + Vec3{0.0f, 0.92f, 0.0f}, {0.55f, 1.84f, 0.42f},
+                                    player_.yawRad, {0.16f, 0.62f, 0.88f}, 0.7f, 0.0f, 0.0f, 0.0f,
+                                    MaterialType4K::SkinFabric4K, 0.0f};
+        playerBox.assetFile = "football_player.glb";
+        playerBox.assetModelInstance = true;
+        outBoxes.push_back(std::move(playerBox));
         if (player_.handIK.phase != HandIKPhase::Idle) {
             const auto& pose = player_.handIK.currentPose;
             Vec3 upperMid = lerp3(pose.shoulderPos, pose.elbowPos, 0.5f);

@@ -6,11 +6,15 @@
 - **2-Bone Analytical Hand-IK Door Opening** (`solveTwoBoneHandIK` / `stepHandIKDoor`): Articulated shoulder → elbow → hand reach locking onto standard hinged, scissor (Aventador), sliding (Alphard), and coach doors.
 - **Full 3D Open World (323+ Static Meshes & 34+ Lights)**: 5×5 City Avenues, 15 Skyscrapers, 24/7 Petrol Station (with 06:00 AM Morning Tanker Auto-Refill), Cafe, RTO Office, Rentals, Taxi/Auto stands, NY Blvd, 1 km North Bridge, **Minecraft Voxel City (16 towers)**, Dirt Bridge + Grand Cathedral, Solid Football Stadium (live 5v5 match), South Tunnel + 4K Waving Forest + 6 Cupmarked Stones, Railway + WAP-7 Express Train, International Airport + Boeing C-17B.
 - **Mobile Stock Market & Economy**: 131,400+ 10-year daily price points across 36 tickers, buy/sell trading, RTO registration, Bank Loans, Hitchhiking, and GT-R Police Patrol chase/arrest.
+- **World GLB Models**: Stadium, cathedral, airport, C-17, forest trees, cupmarked stones, football characters, and the WAP-7 locomotive load their matching GLB assets and scale to their world bounds.
+- **Mobile Driving HUD**: Live speed, gear, INR balance and vehicle name, with a steering joystick, separate gas/reverse pedals, and touch actions for vehicle entry, doors, camera, lights, lift, and stocks.
 - **Vulkan 1.1 Pipeline**: `D32_SFLOAT` depth buffer, 3D VBO, GLSL 450 PBR + ACES Filmic tone mapping + wind-waving grass shaders.
 
 ## Adding Your 3D Assets
-Place your `.glb`, `.fbx`, `.obj`, `.zip`, or `.dat` asset files in:
+The Android renderer loads binary glTF 2.0 (`.glb`) files. Place ready-to-load `.glb` assets in:
 `app/src/main/assets/`
+
+`.zip` and `.dat` files in this repository are source packages, not runtime models: the current archives contain FBX/textures and the compressed `.dat` files are not GLB containers. They must be converted/exported to GLB before they can be mapped to scene objects. The unpacked citizen, grass, Minecraft city, petrol station, diner, bus shelter, and lab GLB outputs are not present in this checkout yet.
 
 ## One-Step Cloud APK Build (GitHub Actions)
 1. Upload the extracted files to a GitHub repository (use `git lfs track "*.glb" "*.zip"` for large models).

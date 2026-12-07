@@ -150,6 +150,8 @@ struct StaticMesh {
     float roughness = 0.6f;
     float metallic = 0.1f;
     float windStrength = 0.0f;
+    std::string assetFile;
+    bool assetModelInstance = false;
 };
 
 struct PointLight {
@@ -166,11 +168,13 @@ struct RenderBoxInstance {
     RenderBoxInstance(Vec3 positionValue, Vec3 scaleValue, float yawValue, Vec3 albedoValue,
                       float roughnessValue, float metallicValue, float emissiveValue,
                       float windStrengthValue, MaterialType4K materialTypeValue,
-                      float clearcoatValue, bool assetOverlayValue = false)
+                      float clearcoatValue, bool assetOverlayValue = false,
+                      bool assetModelInstanceValue = false)
         : position(positionValue), scale(scaleValue), yawRad(yawValue), albedo(albedoValue),
           roughness(roughnessValue), metallic(metallicValue), emissive(emissiveValue),
           windStrength(windStrengthValue), materialType(materialTypeValue),
-          clearcoat(clearcoatValue), assetOverlay(assetOverlayValue) {}
+          clearcoat(clearcoatValue), assetOverlay(assetOverlayValue),
+          assetModelInstance(assetModelInstanceValue) {}
 
     Vec3 position;
     Vec3 scale;
@@ -184,6 +188,7 @@ struct RenderBoxInstance {
     float clearcoat = 0.0f;
     std::string assetFile;
     bool assetOverlay = false;
+    bool assetModelInstance = false;
 };
 
 // ============================================================================
@@ -279,6 +284,7 @@ struct VehicleInstance {
     float speedKmh = 0.0f;
 
     int currentGear = 1;
+    bool isReversing = false;
     float engineRpm = 850.0f;
     float shiftTimer = 0.0f;
     bool inShiftDip = false;
