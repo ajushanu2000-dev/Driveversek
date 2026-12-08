@@ -139,7 +139,7 @@ aaudio_data_callback_result_t ProceduralAudio::render(
             noiseState_ ^= noiseState_ << 5;
             const float noise = static_cast<float>(noiseState_ & 0xFFFFu) / 32767.5f - 1.0f;
             const float decay = static_cast<float>(latchFrames) /
-                               static_cast<float>(std::max(1u, sampleRate_ * 0.045f));
+                               std::max(1.0f, static_cast<float>(sampleRate_) * 0.045f);
             sample += noise * decay * 0.18f + std::sin(kTwoPi * 1100.0f *
                 static_cast<float>(sampleRate_ * 0.045f - latchFrames) /
                 static_cast<float>(sampleRate_)) * decay * 0.12f;
