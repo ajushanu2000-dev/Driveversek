@@ -47,6 +47,17 @@ int main() {
     assert(zones.count("InternationalAirport") > 0);
     assert(zones.count("NorthBridge") > 0);
     assert(zones.count("PetrolStation") > 0);
+    bool hasContinuousTerrain = false;
+    size_t sidewalkCount = 0;
+    for (const StaticMesh& mesh : game.staticMeshes()) {
+        if (mesh.name == "City_Continuous_Terrain") {
+            hasContinuousTerrain = mesh.position.y == -0.08f && mesh.scale.x >= 3000.0f &&
+                                   mesh.scale.z >= 3000.0f;
+        }
+        if (mesh.name.find("Sidewalk_") == 0) ++sidewalkCount;
+    }
+    assert(hasContinuousTerrain);
+    assert(sidewalkCount >= 20);
 
     // 4. Verify 130,000+ 10-year stock market data points + buy/sell trading
     assert(game.totalStockHistoryDataPoints() >= 130000);
@@ -121,6 +132,9 @@ int main() {
     assert(game.selectVehicleForPlayer(0));
 
     // 10. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
+    if (game.player().activeVehicleIndex >= 0) {
+        assert(game.enterOrExitNearestVehicle());
+    }
     std::vector<RenderBoxInstance> boxes;
     game.buildRenderInstances(boxes);
     assert(boxes.size() > 600);
@@ -142,6 +156,14 @@ int main() {
     assert(clearcoatCount >= 33);
 
     // 11. Verify mapped world assets use actual GLB instances.
+    bool hasCharacterFallback = false;
+    for (const RenderBoxInstance& box : boxes) {
+        if (box.mainCharacter) {
+            hasCharacterFallback = box.assetFile == "football_player.glb";
+        }
+    }
+    assert(hasCharacterFallback);
+
     const std::set<std::string> expectedWorldAssets = {
         "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
         "boeing_c17b_globemaster.glb", "forest_trees_scene.glb", "cupmarked_stone.glb",

@@ -189,6 +189,7 @@ struct RenderBoxInstance {
     std::string assetFile;
     bool assetOverlay = false;
     bool assetModelInstance = false;
+    bool mainCharacter = false;
 };
 
 // ============================================================================

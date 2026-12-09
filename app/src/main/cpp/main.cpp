@@ -5,9 +5,13 @@
 #ifdef __ANDROID__
 #include <android/log.h>
 #include <android_native_app_glue.h>
+#include <jni.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <deque>
+#include <mutex>
+#include <string>
 
 #define DV_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "DriveVerse", __VA_ARGS__)
 
@@ -32,6 +36,20 @@ struct EngineAppState {
     int32_t screenW = 1280;
     int32_t screenH = 720;
 };
+
+struct HudTouchEvent {
+    int32_t action;
+    float x;
+    float y;
+    int32_t pointerId;
+};
+
+std::mutex gHudTouchMutex;
+std::deque<HudTouchEvent> gHudTouchEvents;
+std::mutex gActivityMutex;
+JavaVM* gJavaVm = nullptr;
+jobject gActivity = nullptr;
+jmethodID gUpdateHudMethod = nullptr;
 
 void handlePhoneTap(EngineAppState& state, float nx, float ny) {
     if (nx > 0.85f && ny >= 0.58f && ny < 0.665f) {
@@ -101,6 +119,251 @@ void handlePhoneTap(EngineAppState& state, float nx, float ny) {
             state.phoneUi.status = succeeded ? "VEHICLE SELECTED" : "VEHICLE SELECTION FAILED";
         }
     }
+}
+
+void updateHudMovement(EngineAppState& state) {
+    state.input.moveRight = state.joystickX;
+    if (state.game.player().activeVehicleIndex >= 0) {
+        state.input.moveForward = state.brakePointerId >= 0 ? -1.0f :
+                                  state.gasPointerId >= 0 ? 1.0f : 0.0f;
+    } else {
+        state.input.moveForward = state.joystickY;
+    }
+}
+
+void clearHudPointers(EngineAppState& state) {
+    state.joystickPointerId = -1;
+    state.gasPointerId = -1;
+    state.brakePointerId = -1;
+    state.hornPointerId = -1;
+    state.lookPointerId = -1;
+    state.joystickX = 0.0f;
+    state.joystickY = 0.0f;
+    state.input.moveForward = 0.0f;
+    state.input.moveRight = 0.0f;
+    state.input.lookDeltaX = 0.0f;
+    state.input.lookDeltaY = 0.0f;
+    state.audio.setHornEnabled(false);
+}
+
+void handleHudTouch(EngineAppState& state, const HudTouchEvent& touch) {
+    const bool down = touch.action == AMOTION_EVENT_ACTION_DOWN ||
+                      touch.action == AMOTION_EVENT_ACTION_POINTER_DOWN;
+    const bool up = touch.action == AMOTION_EVENT_ACTION_UP ||
+                    touch.action == AMOTION_EVENT_ACTION_POINTER_UP;
+    const bool driving = state.game.player().activeVehicleIndex >= 0;
+
+    if (touch.action == AMOTION_EVENT_ACTION_CANCEL) {
+        clearHudPointers(state);
+        return;
+    }
+
+    if (down) {
+        if (state.phoneUi.open) {
+            handlePhoneTap(state, touch.x, touch.y);
+            clearHudPointers(state);
+            return;
+        }
+        if (touch.x > 0.90f && touch.y < 0.15f) {
+            state.phoneUi.open = true;
+            state.phoneUi.page = 0;
+            state.phoneUi.status.clear();
+            clearHudPointers(state);
+            return;
+        }
+        if (driving && touch.y >= 0.19f && touch.y < 0.30f &&
+            touch.x >= 0.505f && touch.x < 0.945f) {
+            const int button = static_cast<int>((touch.x - 0.505f) / 0.11f);
+            switch (button) {
+                case 0: state.input.interactEnterExit = true; break;
+                case 1: state.input.cycleCamera = true; break;
+                case 2: state.input.toggleLights = true; break;
+                case 3:
+                    state.hornPointerId = touch.pointerId;
+                    state.audio.setHornEnabled(true);
+                    break;
+                default: break;
+            }
+            return;
+        }
+        if (!driving && touch.x >= 0.74f && touch.y >= 0.40f && touch.y < 0.73f) {
+            bool nearVehicle = false;
+            bool nearLift = false;
+            constexpr float kEnterDistanceSquared = 4.5f * 4.5f;
+            constexpr float kLiftDistanceSquared = 18.0f * 18.0f;
+            for (const driveverse::VehicleInstance& vehicle : state.game.vehicles()) {
+                const driveverse::Vec3 delta = vehicle.position - state.game.player().position;
+                const float distanceSquared = delta.x * delta.x + delta.z * delta.z;
+                if (distanceSquared <= kEnterDistanceSquared) nearVehicle = true;
+                if (vehicle.isTrafficAI && distanceSquared <= kLiftDistanceSquared) nearLift = true;
+            }
+            const int button = static_cast<int>((touch.y - 0.40f) / 0.11f);
+            if (button == 0 && nearVehicle) state.input.interactEnterExit = true;
+            else if (button == 1 && nearVehicle) state.input.triggerHandIKDoor = true;
+            else if (button == 2 && nearLift) state.input.askForLift = true;
+            return;
+        }
+        if (driving && touch.y > 0.72f && touch.x >= 0.68f && touch.x < 0.99f) {
+            if (touch.x < 0.83f) state.gasPointerId = touch.pointerId;
+            else state.brakePointerId = touch.pointerId;
+        } else if (touch.x < 0.31f && touch.y > 0.60f) {
+            state.joystickPointerId = touch.pointerId;
+        } else {
+            state.lookPointerId = touch.pointerId;
+            state.lastTouchX = touch.x;
+            state.lastTouchY = touch.y;
+        }
+        updateHudMovement(state);
+        return;
+    }
+
+    if (touch.action == AMOTION_EVENT_ACTION_MOVE) {
+        if (state.phoneUi.open) return;
+        if (touch.pointerId == state.joystickPointerId) {
+            state.joystickX = driveverse::clampf((touch.x - 0.14f) / 0.12f, -1.0f, 1.0f);
+            state.joystickY = driveverse::clampf((0.78f - touch.y) / 0.12f, -1.0f, 1.0f);
+        } else if (touch.pointerId == state.lookPointerId) {
+            state.input.lookDeltaX = (touch.x - state.lastTouchX) * state.screenW;
+            state.input.lookDeltaY = (touch.y - state.lastTouchY) * state.screenH;
+            state.lastTouchX = touch.x;
+            state.lastTouchY = touch.y;
+        }
+        updateHudMovement(state);
+        return;
+    }
+
+    if (up) {
+        if (touch.pointerId == state.joystickPointerId) {
+            state.joystickPointerId = -1;
+            state.joystickX = 0.0f;
+            state.joystickY = 0.0f;
+        }
+        if (touch.pointerId == state.gasPointerId) state.gasPointerId = -1;
+        if (touch.pointerId == state.brakePointerId) state.brakePointerId = -1;
+        if (touch.pointerId == state.hornPointerId) {
+            state.hornPointerId = -1;
+            state.audio.setHornEnabled(false);
+        }
+        if (touch.pointerId == state.lookPointerId) state.lookPointerId = -1;
+        updateHudMovement(state);
+    }
+}
+
+void drainHudTouchEvents(EngineAppState& state) {
+    std::deque<HudTouchEvent> events;
+    {
+        std::lock_guard<std::mutex> lock(gHudTouchMutex);
+        events.swap(gHudTouchEvents);
+    }
+    for (const HudTouchEvent& event : events) handleHudTouch(state, event);
+}
+
+void publishHudState(const EngineAppState& state) {
+    JavaVM* vm = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gActivityMutex);
+        vm = gJavaVm;
+    }
+    if (vm == nullptr) return;
+
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+
+    jobject activity = nullptr;
+    jmethodID updateMethod = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(gActivityMutex);
+        if (gActivity != nullptr && gUpdateHudMethod != nullptr) {
+            activity = env->NewLocalRef(gActivity);
+            updateMethod = gUpdateHudMethod;
+        }
+    }
+    if (activity == nullptr || updateMethod == nullptr) {
+        if (activity != nullptr) env->DeleteLocalRef(activity);
+        if (attached) vm->DetachCurrentThread();
+        return;
+    }
+
+    const driveverse::DriveVerseGame& game = state.game;
+    const int activeVehicle = game.player().activeVehicleIndex;
+    bool nearVehicle = false;
+    bool nearLift = false;
+    constexpr float kEnterDistanceSquared = 4.5f * 4.5f;
+    constexpr float kLiftDistanceSquared = 18.0f * 18.0f;
+    for (const driveverse::VehicleInstance& vehicle : game.vehicles()) {
+        const driveverse::Vec3 delta = vehicle.position - game.player().position;
+        const float distanceSquared = delta.x * delta.x + delta.z * delta.z;
+        if (distanceSquared <= kEnterDistanceSquared) nearVehicle = true;
+        if (vehicle.isTrafficAI && distanceSquared <= kLiftDistanceSquared) nearLift = true;
+    }
+
+    int speedKmh = 0;
+    std::string gear = "G1";
+    bool lightsOn = false;
+    if (activeVehicle >= 0 && static_cast<size_t>(activeVehicle) < game.vehicles().size()) {
+        const driveverse::VehicleInstance& vehicle = game.vehicles()[static_cast<size_t>(activeVehicle)];
+        speedKmh = static_cast<int>(std::lround(std::abs(vehicle.speedKmh)));
+        gear = vehicle.isReversing ? "R" : "G" + std::to_string(vehicle.currentGear);
+        lightsOn = vehicle.headlightsOn;
+    }
+
+    std::string primary;
+    std::string secondary;
+    std::string tertiary;
+    const uint32_t page = std::min(state.phoneUi.page, 3u);
+    if (page == 0 && !game.stockMarket().empty()) {
+        const size_t tickerIndex = state.phoneUi.selectedTicker % game.stockMarket().size();
+        const driveverse::StockTicker& ticker = game.stockMarket()[tickerIndex];
+        primary = ticker.symbol + "  " + std::to_string(tickerIndex + 1) + "/" +
+                  std::to_string(game.stockMarket().size());
+        secondary = "PRICE INR " + std::to_string(ticker.currentPrice);
+        tertiary = "SHARES OWNED " + std::to_string(ticker.sharesOwned);
+    } else if (page == 1) {
+        primary = "CASH INR " + std::to_string(static_cast<long long>(game.economy().cashInr));
+        secondary = "LOAN INR " + std::to_string(static_cast<long long>(game.economy().loanBalanceInr));
+        tertiary = "INTEREST 9.5 PERCENT";
+    } else {
+        const int selected = page == 2 && activeVehicle >= 0
+            ? activeVehicle : state.phoneUi.selectedVehicleIndex;
+        if (selected >= 0 && static_cast<size_t>(selected) < game.vehicleCatalog().size()) {
+            const driveverse::VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(selected)];
+            primary = spec.displayName;
+            secondary = page == 2 ? (game.vehicles()[static_cast<size_t>(selected)].rtoRegistered
+                ? "REGISTRATION ACTIVE" : "NOT REGISTERED") : "SELECT A VEHICLE";
+            tertiary = "CAR " + std::to_string(selected + 1) + "/" +
+                       std::to_string(game.vehicleCatalog().size());
+        }
+    }
+
+    auto javaString = [&](const std::string& value) {
+        return env->NewStringUTF(value.c_str());
+    };
+    jstring javaGear = javaString(gear);
+    jstring javaPrimary = javaString(primary);
+    jstring javaSecondary = javaString(secondary);
+    jstring javaTertiary = javaString(tertiary);
+    jstring javaStatus = javaString(state.phoneUi.status);
+    const jlong cash = static_cast<jlong>(std::max(0.0, game.economy().cashInr));
+    env->CallVoidMethod(activity, updateMethod,
+                        activeVehicle >= 0 ? JNI_TRUE : JNI_FALSE,
+                        static_cast<jint>(speedKmh), javaGear, cash,
+                        nearVehicle ? JNI_TRUE : JNI_FALSE,
+                        nearLift ? JNI_TRUE : JNI_FALSE,
+                        lightsOn ? JNI_TRUE : JNI_FALSE,
+                        state.phoneUi.open ? JNI_TRUE : JNI_FALSE,
+                        static_cast<jint>(page), javaPrimary, javaSecondary,
+                        javaTertiary, javaStatus);
+    env->DeleteLocalRef(javaGear);
+    env->DeleteLocalRef(javaPrimary);
+    env->DeleteLocalRef(javaSecondary);
+    env->DeleteLocalRef(javaTertiary);
+    env->DeleteLocalRef(javaStatus);
+    env->DeleteLocalRef(activity);
+    if (attached) vm->DetachCurrentThread();
 }
 
 int32_t handleInputEvent(android_app* app, AInputEvent* event) {
@@ -291,6 +554,46 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activity) {
+    JavaVM* vm = nullptr;
+    if (env->GetJavaVM(&vm) != JNI_OK) return;
+    jclass activityClass = env->GetObjectClass(activity);
+    if (activityClass == nullptr) return;
+    jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
+        "(ZILjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    env->DeleteLocalRef(activityClass);
+    if (updateMethod == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
+    jobject activityReference = env->NewGlobalRef(activity);
+    if (activityReference == nullptr) return;
+    std::lock_guard<std::mutex> lock(gActivityMutex);
+    if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
+    gJavaVm = vm;
+    gActivity = activityReference;
+    gUpdateHudMethod = updateMethod;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_driveverse_vulkan_MainActivity_nativeDetach(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(gActivityMutex);
+    if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
+    gActivity = nullptr;
+    gUpdateHudMethod = nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint action,
+                                                     jfloat x, jfloat y, jint pointerId) {
+    std::lock_guard<std::mutex> lock(gHudTouchMutex);
+    if (gHudTouchEvents.size() >= 128) gHudTouchEvents.pop_front();
+    gHudTouchEvents.push_back({static_cast<int32_t>(action), x, y,
+                               static_cast<int32_t>(pointerId)});
+}
+
 void android_main(struct android_app* app) {
     EngineAppState state;
     app->userData = &state;
@@ -314,6 +617,7 @@ void android_main(struct android_app* app) {
         }
 
         if (state.active) {
+            drainHudTouchEvents(state);
             auto now = std::chrono::steady_clock::now();
             float dt = std::chrono::duration<float>(now - prevTime).count();
             prevTime = now;
@@ -342,6 +646,7 @@ void android_main(struct android_app* app) {
             state.input.lookDeltaX = 0.0f;
             state.input.lookDeltaY = 0.0f;
 
+            publishHudState(state);
             state.renderer.renderFrame(state.game, elapsed, state.phoneUi);
         }
     }

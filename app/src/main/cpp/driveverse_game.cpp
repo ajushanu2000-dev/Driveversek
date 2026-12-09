@@ -290,6 +290,10 @@ void DriveVerseGame::buildStaticCityWorld() {
         staticMeshes_.push_back(m);
     };
 
+    push("City_Continuous_Terrain", "Terrain", MeshKind::ForestGrassPatch,
+         {0.0f, -0.08f, -180.0f}, {3000.0f, 0.10f, 3000.0f},
+         {0.22f, 0.34f, 0.16f}, 0.96f, 0.0f);
+
     // 1. 5x5 City Avenues (10 road strips + 60 yellow centerline dashes = 70 meshes)
     for (int i = -2; i <= 2; ++i) {
         float coord = static_cast<float>(i) * 80.0f;
@@ -297,6 +301,17 @@ void DriveVerseGame::buildStaticCityWorld() {
              {coord, -0.05f, 0.0f}, {16.0f, 0.1f, 420.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {0.0f, -0.04f, coord}, {420.0f, 0.1f, 16.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
+           for (int side : {-1, 1}) {
+              const float edge = static_cast<float>(side) * 10.0f;
+              push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
+                  "Downtown", MeshKind::Road,
+                  {coord + edge, 0.005f, 0.0f}, {3.0f, 0.08f, 420.0f},
+                  {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
+              push("Sidewalk_EW_" + std::to_string(i + 3) + "_" + std::to_string(side),
+                  "Downtown", MeshKind::Road,
+                  {0.0f, 0.005f, coord + edge}, {420.0f, 0.08f, 3.0f},
+                  {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
+           }
         for (int seg = -3; seg <= 2; ++seg) {
             float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
             push("YellowLine_NS_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
@@ -324,7 +339,8 @@ void DriveVerseGame::buildStaticCityWorld() {
 
     // 3. 24/7 Petrol Station + 4 Pump Islands + Canopy + Office (10 meshes)
     push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
-         {80.0f, 5.2f, 40.0f}, {22.0f, 0.8f, 14.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f);
+            {80.0f, 4.0f, 40.0f}, {40.0f, 8.0f, 32.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f,
+            0.0f, 0.0f, "gas_station_4k.glb", true);
     push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
          {94.0f, 2.4f, 40.0f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
     for (int p = 0; p < 4; ++p) {
@@ -337,7 +353,8 @@ void DriveVerseGame::buildStaticCityWorld() {
 
     // 4. City Landmarks: Cafe, RTO Office, Rentals, Taxi Stand, Auto Stand, NY Blvd (12 meshes)
     push("DriveVerse_Cafe", "Downtown", MeshKind::Landmark,
-         {-42.0f, 3.0f, 38.0f}, {16.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f);
+            {-42.0f, 3.0f, 38.0f}, {16.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f,
+            0.05f, 0.0f, 0.0f, "main_town_diner.glb", true);
     push("RTO_Registration_Office", "Downtown", MeshKind::Landmark,
          {-42.0f, 4.5f, -42.0f}, {20.0f, 9.0f, 16.0f}, {0.86f, 0.82f, 0.72f}, 0.55f);
     push("Vehicle_Rentals_Showroom", "Downtown", MeshKind::Landmark,
@@ -346,6 +363,12 @@ void DriveVerseGame::buildStaticCityWorld() {
          {38.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 8.0f}, {0.96f, 0.78f, 0.10f}, 0.45f);
     push("Auto_Rickshaw_Stand", "Downtown", MeshKind::Landmark,
          {-38.0f, 1.8f, 120.0f}, {16.0f, 3.6f, 8.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
+        push("City_Bus_Shelter", "Downtown", MeshKind::Landmark,
+            {38.0f, 1.5f, 112.0f}, {5.0f, 3.0f, 2.5f}, {0.30f, 0.48f, 0.58f}, 0.48f,
+            0.15f, 0.0f, 0.0f, "shelter.glb", true);
+        push("City_Clinic_Doctor", "Downtown", MeshKind::Landmark,
+            {-58.0f, 0.9f, -42.0f}, {0.65f, 1.8f, 0.50f}, {0.92f, 0.92f, 0.94f}, 0.7f,
+            0.0f, 0.0f, 0.0f, "source/Doctor.glb", true);
     push("NY_Boulevard_Strip", "NYBoulevard", MeshKind::Road,
          {0.0f, -0.03f, -260.0f}, {24.0f, 0.12f, 180.0f}, {0.18f, 0.18f, 0.21f}, 0.8f);
     for (int b = 0; b < 6; ++b) {
@@ -371,10 +394,16 @@ void DriveVerseGame::buildStaticCityWorld() {
         float z = -120.0f - static_cast<float>(vz) * 28.0f;
         float h = 16.0f + static_cast<float>((v * 7) % 24);
         push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
-             {x, h * 0.5f, z}, {14.0f, h, 14.0f}, {0.48f, 0.46f, 0.42f}, 0.9f);
+               {x, h * 0.5f, z}, {14.0f, h, 14.0f}, {0.48f, 0.46f, 0.42f}, 0.9f,
+               0.05f, 0.0f, 0.0f, "minecraft_city_3d.glb");
         push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
-             {x, h + 2.0f, z}, {16.0f, 4.0f, 16.0f}, {0.22f, 0.62f, 0.24f}, 0.85f);
+               {x, h + 2.0f, z}, {16.0f, 4.0f, 16.0f}, {0.22f, 0.62f, 0.24f}, 0.85f,
+               0.05f, 0.0f, 0.0f, "minecraft_city_3d.glb");
     }
+        push("MinecraftCity_Model", "MinecraftCity", MeshKind::VoxelTower,
+            {-334.0f, 25.0f, -162.0f}, {140.0f, 50.0f, 140.0f},
+             {0.48f, 0.46f, 0.42f}, 0.9f, 0.05f, 0.0f, 0.0f,
+            "minecraft_city_3d.glb", true);
 
     // 7. Dirt Bridge + Grand Cathedral (12 meshes)
     push("DirtBridge_Span", "CathedralDistrict", MeshKind::Bridge,
@@ -455,10 +484,16 @@ void DriveVerseGame::buildStaticCityWorld() {
         float z = 330.0f + static_cast<float>(tz) * 26.0f;
         push("ForestTree_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestTree,
              {x, 6.5f, z}, {4.5f, 13.0f, 4.5f}, {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f,
-             0.0f, "forest_trees_scene.glb", true);
+               0.0f, "forest_trees_scene.glb");
         push("ForestGrass4K_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestGrassPatch,
-             {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f, 0.0f, 0.65f);
+               {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f,
+               0.0f, 0.65f, 0.0f,
+               t % 2 == 0 ? "rostlinka_07c_ske.glb" : "clover_spring_ske.glb", true);
     }
+    push("Forest_Trees_Model", "WavingForest4K", MeshKind::ForestTree,
+         {0.0f, 9.0f, 395.0f}, {180.0f, 18.0f, 160.0f},
+         {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f, 0.0f,
+         "forest_trees_scene.glb", true);
     for (int c = 0; c < 6; ++c) {
         push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
              {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
@@ -1356,7 +1391,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                 {0.10f, spec.dimensions.y * 0.42f, 0.96f},
                 v.yawRad + swing, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
                 MaterialType4K::CarClearcoat4K, cc
-            }, true);
+            });
         }
 
         // Emissive LED Headlights & Brake Lights
@@ -1424,6 +1459,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                                     MaterialType4K::SkinFabric4K, 0.0f};
         playerBox.assetFile = "football_player.glb";
         playerBox.assetModelInstance = true;
+        playerBox.mainCharacter = true;
         outBoxes.push_back(std::move(playerBox));
         if (player_.handIK.phase != HandIKPhase::Idle) {
             const auto& pose = player_.handIK.currentPose;

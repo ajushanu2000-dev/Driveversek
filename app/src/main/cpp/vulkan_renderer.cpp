@@ -1043,7 +1043,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     cpCI.queueFamilyIndex = graphicsQueueFamily_;
     cpCI.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     if (vkCreateCommandPool(device_, &cpCI, nullptr, &commandPool_) != VK_SUCCESS) return false;
-    if (!createTextureResources() || !createHudVertexBuffer()) return false;
+    if (!createTextureResources()) return false;
 
     commandBuffers_.resize(imgCount);
     VkCommandBufferAllocateInfo cbAI{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -1137,52 +1137,18 @@ bool VulkanRenderer::createHudVertexBuffer() {
 
 bool VulkanRenderer::updateHudVertexBuffer(const DriveVerseGame& game,
                                            const MobilePhoneUiState& phoneUi) {
-    std::vector<Vertex3D> top;
-    std::vector<Vertex3D> controls;
-    std::vector<Vertex3D> gas;
-    std::vector<Vertex3D> brake;
-    std::vector<Vertex3D> accents;
-    std::vector<Vertex3D> labels;
-    std::vector<Vertex3D> phoneBackground;
-    std::vector<Vertex3D> phoneButtons;
-    std::vector<Vertex3D> phoneAccents;
-    std::vector<Vertex3D> phoneLabels;
-    buildHudGeometry(game, swapchainExtent_, top, controls, gas, brake, accents, labels,
-                     phoneUi, phoneBackground, phoneButtons, phoneAccents, phoneLabels);
-    const size_t totalVertices = top.size() + controls.size() + gas.size() +
-                                 brake.size() + accents.size() + labels.size() +
-                                 phoneBackground.size() + phoneButtons.size() +
-                                 phoneAccents.size() + phoneLabels.size();
-    const VkDeviceSize size = static_cast<VkDeviceSize>(totalVertices * sizeof(Vertex3D));
-    if (size > hudVertexBufferSize_) {
-        DV_LOGE("HUD geometry exceeds allocated buffer capacity");
-        return false;
-    }
-
-    hudTopVertexCount_ = static_cast<uint32_t>(top.size());
-    hudControlVertexCount_ = static_cast<uint32_t>(controls.size());
-    hudGasVertexCount_ = static_cast<uint32_t>(gas.size());
-    hudBrakeVertexCount_ = static_cast<uint32_t>(brake.size());
-    hudAccentVertexCount_ = static_cast<uint32_t>(accents.size());
-    hudLabelVertexCount_ = static_cast<uint32_t>(labels.size());
-    hudPhoneBackgroundVertexCount_ = static_cast<uint32_t>(phoneBackground.size());
-    hudPhoneButtonVertexCount_ = static_cast<uint32_t>(phoneButtons.size());
-    hudPhoneAccentVertexCount_ = static_cast<uint32_t>(phoneAccents.size());
-    hudPhoneLabelVertexCount_ = static_cast<uint32_t>(phoneLabels.size());
-    top.insert(top.end(), controls.begin(), controls.end());
-    top.insert(top.end(), gas.begin(), gas.end());
-    top.insert(top.end(), brake.begin(), brake.end());
-    top.insert(top.end(), accents.begin(), accents.end());
-    top.insert(top.end(), labels.begin(), labels.end());
-    top.insert(top.end(), phoneBackground.begin(), phoneBackground.end());
-    top.insert(top.end(), phoneButtons.begin(), phoneButtons.end());
-    top.insert(top.end(), phoneAccents.begin(), phoneAccents.end());
-    top.insert(top.end(), phoneLabels.begin(), phoneLabels.end());
-
-    void* dst = nullptr;
-    if (vkMapMemory(device_, hudVertexMemory_, 0, size, 0, &dst) != VK_SUCCESS) return false;
-    std::memcpy(dst, top.data(), static_cast<size_t>(size));
-    vkUnmapMemory(device_, hudVertexMemory_);
+    (void)game;
+    (void)phoneUi;
+    hudTopVertexCount_ = 0;
+    hudControlVertexCount_ = 0;
+    hudGasVertexCount_ = 0;
+    hudBrakeVertexCount_ = 0;
+    hudAccentVertexCount_ = 0;
+    hudLabelVertexCount_ = 0;
+    hudPhoneBackgroundVertexCount_ = 0;
+    hudPhoneButtonVertexCount_ = 0;
+    hudPhoneAccentVertexCount_ = 0;
+    hudPhoneLabelVertexCount_ = 0;
     return true;
 }
 
@@ -1287,33 +1253,7 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
     gpCI.layout = pipelineLayout_;
     gpCI.renderPass = renderPass_;
 
-    VkResult res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpCI, nullptr, &graphicsPipeline_);
-    if (res == VK_SUCCESS) {
-        VkShaderModule hudVertMod = loadShaderAsset(mgr, "shaders/hud.vert.spv");
-        VkShaderModule hudFragMod = loadShaderAsset(mgr, "shaders/hud.frag.spv");
-        if (!hudVertMod || !hudFragMod) {
-            if (hudVertMod) vkDestroyShaderModule(device_, hudVertMod, nullptr);
-            if (hudFragMod) vkDestroyShaderModule(device_, hudFragMod, nullptr);
-            vkDestroyShaderModule(device_, vertMod, nullptr);
-            vkDestroyShaderModule(device_, fragMod, nullptr);
-            return false;
-        }
-        stages[0].module = hudVertMod;
-        stages[1].module = hudFragMod;
-        ds.depthTestEnable = VK_FALSE;
-        ds.depthWriteEnable = VK_FALSE;
-        rast.cullMode = VK_CULL_MODE_NONE;
-        cbAtt.blendEnable = VK_TRUE;
-        cbAtt.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        cbAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        cbAtt.colorBlendOp = VK_BLEND_OP_ADD;
-        cbAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        cbAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        cbAtt.alphaBlendOp = VK_BLEND_OP_ADD;
-        res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpCI, nullptr, &hudPipeline_);
-        vkDestroyShaderModule(device_, hudVertMod, nullptr);
-        vkDestroyShaderModule(device_, hudFragMod, nullptr);
-    }
+    const VkResult res = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gpCI, nullptr, &graphicsPipeline_);
     vkDestroyShaderModule(device_, vertMod, nullptr);
     vkDestroyShaderModule(device_, fragMod, nullptr);
     return res == VK_SUCCESS;
@@ -1765,7 +1705,6 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     if (!initialized_) return;
 
     vkWaitForFences(device_, 1, &inFlightFence_, VK_TRUE, UINT64_MAX);
-    if (!updateHudVertexBuffer(game, phoneUi)) return;
     ++frameNumber_;
     if (frameNumber_ % 60u == 0u) {
         for (auto model = gltfModels_.begin(); model != gltfModels_.end();) {
@@ -1823,6 +1762,22 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     }
 
     game.buildRenderInstances(frameInstances_);
+    static const char* const mainCharacterCandidates[] = {
+        "citizen_npc_pack/freya.glb", "freya.glb",
+        "citizen_npc_pack/girl.glb", "girl.glb",
+        "citizen_npc_pack/female.glb", "female.glb"
+    };
+    for (RenderBoxInstance& box : frameInstances_) {
+        if (!box.mainCharacter) continue;
+        for (const char* candidate : mainCharacterCandidates) {
+            AAsset* asset = AAssetManager_open(assetManager_, candidate, AASSET_MODE_UNKNOWN);
+            if (asset == nullptr) continue;
+            AAsset_close(asset);
+            box.assetFile = candidate;
+            glbAssetAvailable_[box.assetFile] = true;
+            break;
+        }
+    }
     for (const RenderBoxInstance& box : frameInstances_) {
         if (box.assetFile.empty() || glbAssetAvailable_.find(box.assetFile) != glbAssetAvailable_.end()) continue;
         AAsset* asset = AAssetManager_open(assetManager_, box.assetFile.c_str(), AASSET_MODE_UNKNOWN);
@@ -1858,10 +1813,10 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     for (const auto& box : frameInstances_) {
         if (!box.assetFile.empty()) {
             const auto available = glbAssetAvailable_.find(box.assetFile);
-            if (available != glbAssetAvailable_.end() && available->second &&
-                gltfModels_.find(box.assetFile) != gltfModels_.end() && !box.assetOverlay) {
-                continue;
-            }
+            const bool glbLoaded = available != glbAssetAvailable_.end() && available->second &&
+                                   gltfModels_.find(box.assetFile) != gltfModels_.end();
+            if (glbLoaded && !box.assetOverlay) continue;
+            if (glbLoaded && box.assetOverlay) continue;
         }
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
@@ -1919,7 +1874,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     for (const VisibleAssetInstance& visible : visibleAssetInstances) {
         const RenderBoxInstance& box = *visible.box;
         const Mat4 modelTransform = Mat4::translateRotateScale(box.position, box.yawRad,
-                                                                {2.0f, 2.0f, 2.0f});
+                                                                {1.0f, 1.0f, 1.0f});
         for (const GltfPrimitiveResource& primitive : visible.model->primitives) {
             VkDeviceSize modelOffset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
@@ -1955,7 +1910,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
         const Mat4 modelTransform = Mat4::translateRotateScale(modelCenter, vehicle.yawRad,
-                                                                {2.0f, 2.0f, 2.0f});
+                                                                {1.0f, 1.0f, 1.0f});
         for (const GltfPrimitiveResource& primitive : visible.second->primitives) {
             VkDeviceSize modelOffset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
@@ -1986,46 +1941,6 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
         }
     }
-
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hudPipeline_);
-    VkDeviceSize hudOffset = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &hudVertexBuffer_, &hudOffset);
-    auto drawHudGroup = [&](uint32_t count, uint32_t first, const Vec3& color, float alpha) {
-        if (count == 0) return;
-        PushConstants3D hudPc{};
-        hudPc.mvp = Mat4::identity();
-        hudPc.albedoRoughness[0] = color.x;
-        hudPc.albedoRoughness[1] = color.y;
-        hudPc.albedoRoughness[2] = color.z;
-        hudPc.albedoRoughness[3] = alpha;
-        vkCmdPushConstants(cmd, pipelineLayout_,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(PushConstants3D), &hudPc);
-        vkCmdDraw(cmd, count, 1, first, 0);
-    };
-    const uint32_t controlsFirst = hudTopVertexCount_;
-    const uint32_t gasFirst = controlsFirst + hudControlVertexCount_;
-    const uint32_t brakeFirst = gasFirst + hudGasVertexCount_;
-    const uint32_t accentsFirst = brakeFirst + hudBrakeVertexCount_;
-    const uint32_t labelsFirst = accentsFirst + hudAccentVertexCount_;
-    const uint32_t phoneBackgroundFirst = labelsFirst + hudLabelVertexCount_;
-    const uint32_t phoneButtonsFirst = phoneBackgroundFirst + hudPhoneBackgroundVertexCount_;
-    const uint32_t phoneAccentsFirst = phoneButtonsFirst + hudPhoneButtonVertexCount_;
-    const uint32_t phoneLabelsFirst = phoneAccentsFirst + hudPhoneAccentVertexCount_;
-    drawHudGroup(hudTopVertexCount_, 0, {0.025f, 0.065f, 0.095f}, 0.82f);
-    drawHudGroup(hudControlVertexCount_, controlsFirst, {0.045f, 0.12f, 0.17f}, 0.58f);
-    drawHudGroup(hudGasVertexCount_, gasFirst, {0.04f, 0.42f, 0.17f}, 0.76f);
-    drawHudGroup(hudBrakeVertexCount_, brakeFirst, {0.62f, 0.08f, 0.075f}, 0.76f);
-    drawHudGroup(hudAccentVertexCount_, accentsFirst, {0.36f, 0.76f, 0.90f}, 0.86f);
-    drawHudGroup(hudLabelVertexCount_, labelsFirst, {0.92f, 0.97f, 1.0f}, 0.98f);
-    drawHudGroup(hudPhoneBackgroundVertexCount_, phoneBackgroundFirst,
-                 {0.012f, 0.025f, 0.045f}, 0.88f);
-    drawHudGroup(hudPhoneButtonVertexCount_, phoneButtonsFirst,
-                 {0.035f, 0.095f, 0.14f}, 0.98f);
-    drawHudGroup(hudPhoneAccentVertexCount_, phoneAccentsFirst,
-                 {0.20f, 0.68f, 0.84f}, 0.90f);
-    drawHudGroup(hudPhoneLabelVertexCount_, phoneLabelsFirst,
-                 {0.90f, 0.96f, 1.0f}, 1.0f);
 
     vkCmdEndRenderPass(cmd);
     vkEndCommandBuffer(cmd);
