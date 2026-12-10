@@ -18,6 +18,8 @@ The Android renderer loads binary glTF 2.0 (`.glb`) files. Place ready-to-load `
 
 `.zip` and `.dat` files in this repository are source packages, not runtime models: the current archives contain FBX/textures and the compressed `.dat` files are not GLB containers. They must be converted/exported to GLB before they can be mapped to scene objects. The unpacked citizen, grass, Minecraft city, petrol station, diner, bus shelter, and lab GLB outputs are not present in this checkout yet.
 
+On Android, individual GLB files larger than 40 MiB are skipped to avoid excessive startup/runtime memory use. Loaded model buffers are released after conversion, and models are cached by asset path to avoid duplicate mesh uploads.
+
 ## One-Step Cloud APK Build (GitHub Actions)
 1. Upload the extracted files to a GitHub repository (use `git lfs track "*.glb" "*.zip"` for large models).
 2. Open the **Actions** tab and run **Build DriveVerse C++ Vulkan APK**.

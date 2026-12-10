@@ -6,32 +6,84 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 
 public final class MainActivity extends NativeActivity {
-    private HudView hudView;
+    private static volatile boolean nativeLibraryLoaded;
 
-    private native void nativeAttach();
+    static {
+        try {
+            System.loadLibrary("driveverse_vulkan");
+            nativeLibraryLoaded = true;
+        } catch (Throwable ignored) {
+            nativeLibraryLoaded = false;
+        }
+    }
+
+    private final Handler hudHandler = new Handler(Looper.getMainLooper());
+    private HudView hudView;
+    private volatile boolean destroyed;
+    private boolean nativeAttached;
+
+    private native boolean nativeAttach();
     private native void nativeDetach();
     private native void nativeTouch(int action, float x, float y, int pointerId);
+    private final Runnable hudRefresh = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (destroyed) return;
+                if (nativeLibraryLoaded && !nativeAttached) nativeAttached = nativeAttach();
+                HudView view = hudView;
+                if (view != null) view.invalidate();
+            } catch (Throwable ignored) {
+                nativeAttached = false;
+            } finally {
+                if (!destroyed) hudHandler.postDelayed(this, 50L);
+            }
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        hudView = new HudView();
-        getWindow().addContentView(hudView, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        nativeAttach();
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            hudView = new HudView();
+            getWindow().getDecorView().post(() -> {
+                try {
+                    if (!destroyed && hudView != null) {
+                        getWindow().addContentView(hudView, new ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT));
+                    }
+                } catch (Throwable ignored) {
+                    hudView = null;
+                }
+            });
+            hudHandler.post(hudRefresh);
+        } catch (Throwable ignored) {
+            hudView = null;
+        }
     }
 
     @Override
     protected void onDestroy() {
-        nativeDetach();
-        hudView = null;
+        destroyed = true;
+        hudHandler.removeCallbacks(hudRefresh);
+        try {
+            if (nativeLibraryLoaded && nativeAttached) nativeDetach();
+        } catch (Throwable ignored) {
+            // Native teardown must not prevent the Activity from finishing.
+        } finally {
+            nativeAttached = false;
+            hudView = null;
+        }
         super.onDestroy();
     }
 
@@ -39,10 +91,21 @@ public final class MainActivity extends NativeActivity {
                            boolean nearVehicle, boolean nearLift, boolean lightsOn,
                            boolean phoneOpen, int phonePage, String primary,
                            String secondary, String tertiary, String status) {
-        HudView view = hudView;
-        if (view == null) return;
-        view.update(new HudState(driving, speedKmh, gear, cashInr, nearVehicle, nearLift,
-                lightsOn, phoneOpen, phonePage, primary, secondary, tertiary, status));
+        try {
+            HudState next = new HudState(driving, speedKmh, gear, cashInr,
+                    nearVehicle, nearLift, lightsOn, phoneOpen, phonePage,
+                    primary, secondary, tertiary, status);
+            HudView view = hudView;
+            if (view != null) view.post(() -> {
+                try {
+                    if (!destroyed) view.update(next);
+                } catch (Throwable ignored) {
+                    // A UI update failure must not escape through JNI.
+                }
+            });
+        } catch (Throwable ignored) {
+            // A malformed HUD update must not escape through JNI.
+        }
     }
 
     private final class HudView extends View {
@@ -274,22 +337,31 @@ public final class MainActivity extends NativeActivity {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) {
-                for (int i = 0; i < event.getPointerCount(); i++) {
-                    forwardTouch(action, event, i);
+            try {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_MOVE) {
+                    for (int i = 0; i < event.getPointerCount(); i++) {
+                        forwardTouch(action, event, i);
+                    }
+                } else {
+                    forwardTouch(action, event, event.getActionIndex());
                 }
-            } else {
-                forwardTouch(action, event, event.getActionIndex());
+            } catch (Throwable ignored) {
+                // Ignore transient UI/JNI failures rather than crashing the Activity.
             }
             return true;
         }
 
         private void forwardTouch(int action, MotionEvent event, int index) {
-            float width = Math.max(1.0f, getWidth());
-            float height = Math.max(1.0f, getHeight());
-            nativeTouch(action, event.getX(index) / width, event.getY(index) / height,
-                    event.getPointerId(index));
+            try {
+                if (!nativeLibraryLoaded || !nativeAttached) return;
+                float width = Math.max(1.0f, getWidth());
+                float height = Math.max(1.0f, getHeight());
+                nativeTouch(action, event.getX(index) / width, event.getY(index) / height,
+                        event.getPointerId(index));
+            } catch (Throwable ignored) {
+                nativeAttached = false;
+            }
         }
     }
 

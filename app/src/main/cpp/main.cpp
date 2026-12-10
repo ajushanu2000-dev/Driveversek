@@ -7,13 +7,16 @@
 #include <android_native_app_glue.h>
 #include <jni.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <exception>
 #include <mutex>
 #include <string>
 
 #define DV_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "DriveVerse", __VA_ARGS__)
+#define DV_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "DriveVerse", __VA_ARGS__)
 
 namespace {
 
@@ -44,6 +47,9 @@ struct HudTouchEvent {
     int32_t pointerId;
 };
 
+std::mutex gGameMutex;
+std::atomic<bool> g_gameReady{false};
+EngineAppState* g_game = nullptr;
 std::mutex gHudTouchMutex;
 std::deque<HudTouchEvent> gHudTouchEvents;
 std::mutex gActivityMutex;
@@ -347,6 +353,18 @@ void publishHudState(const EngineAppState& state) {
     jstring javaSecondary = javaString(secondary);
     jstring javaTertiary = javaString(tertiary);
     jstring javaStatus = javaString(state.phoneUi.status);
+    if (env->ExceptionCheck() || javaGear == nullptr || javaPrimary == nullptr ||
+        javaSecondary == nullptr || javaTertiary == nullptr || javaStatus == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (javaGear != nullptr) env->DeleteLocalRef(javaGear);
+        if (javaPrimary != nullptr) env->DeleteLocalRef(javaPrimary);
+        if (javaSecondary != nullptr) env->DeleteLocalRef(javaSecondary);
+        if (javaTertiary != nullptr) env->DeleteLocalRef(javaTertiary);
+        if (javaStatus != nullptr) env->DeleteLocalRef(javaStatus);
+        env->DeleteLocalRef(activity);
+        if (attached) vm->DetachCurrentThread();
+        return;
+    }
     const jlong cash = static_cast<jlong>(std::max(0.0, game.economy().cashInr));
     env->CallVoidMethod(activity, updateMethod,
                         activeVehicle >= 0 ? JNI_TRUE : JNI_FALSE,
@@ -357,6 +375,7 @@ void publishHudState(const EngineAppState& state) {
                         state.phoneUi.open ? JNI_TRUE : JNI_FALSE,
                         static_cast<jint>(page), javaPrimary, javaSecondary,
                         javaTertiary, javaStatus);
+    if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(javaGear);
     env->DeleteLocalRef(javaPrimary);
     env->DeleteLocalRef(javaSecondary);
@@ -516,17 +535,22 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
-            if (app->window) {
+            if (app->window && app->activity && app->activity->assetManager) {
+                const bool wasActive = state->active;
                 state->screenW = ANativeWindow_getWidth(app->window);
                 state->screenH = ANativeWindow_getHeight(app->window);
                 if (state->renderer.initialize(app->window, app->activity->assetManager)) {
                     state->active = true;
-                    if (!state->audio.initialize()) {
+                    if (!wasActive && !state->audio.initialize()) {
                         DV_LOGI("Procedural audio unavailable; continuing without sound");
                     }
                     DV_LOGI("DriveVerse Vulkan 1.1 initialized (%dx%d), %zu vehicles, %zu static meshes",
                             state->screenW, state->screenH,
                             state->game.vehicles().size(), state->game.staticMeshes().size());
+                } else {
+                    state->active = false;
+                    state->renderer.shutdown();
+                    DV_LOGI("Vulkan initialization failed; waiting for a valid window");
                 }
             }
             break;
@@ -554,40 +578,80 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activity) {
+    bool gameReady = false;
+    {
+        std::lock_guard<std::mutex> gameLock(gGameMutex);
+        gameReady = g_gameReady.load() && g_game != nullptr;
+    }
+    if (!gameReady || env == nullptr || activity == nullptr) return JNI_FALSE;
+
     JavaVM* vm = nullptr;
-    if (env->GetJavaVM(&vm) != JNI_OK) return;
+    if (env->GetJavaVM(&vm) != JNI_OK) return JNI_FALSE;
     jclass activityClass = env->GetObjectClass(activity);
-    if (activityClass == nullptr) return;
+    if (activityClass == nullptr) return JNI_FALSE;
     jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
         "(ZILjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     env->DeleteLocalRef(activityClass);
     if (updateMethod == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
-        return;
+        return JNI_FALSE;
     }
 
     jobject activityReference = env->NewGlobalRef(activity);
-    if (activityReference == nullptr) return;
+    if (activityReference == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return JNI_FALSE;
+    }
     std::lock_guard<std::mutex> lock(gActivityMutex);
     if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
     gJavaVm = vm;
     gActivity = activityReference;
     gUpdateHudMethod = updateMethod;
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeDetach(JNIEnv* env, jobject) {
+    bool gameReady = false;
+    {
+        std::lock_guard<std::mutex> gameLock(gGameMutex);
+        gameReady = g_gameReady.load() && g_game != nullptr;
+    }
+    if (env == nullptr) return;
+    if (!gameReady) {
+        {
+            std::lock_guard<std::mutex> lock(gActivityMutex);
+            if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
+            gActivity = nullptr;
+            gUpdateHudMethod = nullptr;
+        }
+        {
+            std::lock_guard<std::mutex> touchLock(gHudTouchMutex);
+            gHudTouchEvents.clear();
+        }
+        return;
+    }
     std::lock_guard<std::mutex> lock(gActivityMutex);
     if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
     gActivity = nullptr;
     gUpdateHudMethod = nullptr;
+    {
+        std::lock_guard<std::mutex> touchLock(gHudTouchMutex);
+        gHudTouchEvents.clear();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint action,
                                                      jfloat x, jfloat y, jint pointerId) {
+    bool gameReady = false;
+    {
+        std::lock_guard<std::mutex> gameLock(gGameMutex);
+        gameReady = g_gameReady.load() && g_game != nullptr;
+    }
+    if (!gameReady) return;
     std::lock_guard<std::mutex> lock(gHudTouchMutex);
     if (gHudTouchEvents.size() >= 128) gHudTouchEvents.pop_front();
     gHudTouchEvents.push_back({static_cast<int32_t>(action), x, y,
@@ -595,7 +659,14 @@ Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 }
 
 void android_main(struct android_app* app) {
+    try {
+    if (app == nullptr) return;
     EngineAppState state;
+    {
+        std::lock_guard<std::mutex> lock(gGameMutex);
+        g_game = &state;
+        g_gameReady.store(true);
+    }
     app->userData = &state;
     app->onAppCmd = handleAppCmd;
     app->onInputEvent = handleInputEvent;
@@ -612,6 +683,9 @@ void android_main(struct android_app* app) {
             if (app->destroyRequested) {
                 state.audio.shutdown();
                 state.renderer.shutdown();
+                std::lock_guard<std::mutex> lock(gGameMutex);
+                g_gameReady.store(false);
+                g_game = nullptr;
                 return;
             }
         }
@@ -649,6 +723,17 @@ void android_main(struct android_app* app) {
             publishHudState(state);
             state.renderer.renderFrame(state.game, elapsed, state.phoneUi);
         }
+    }
+    } catch (const std::exception& error) {
+        DV_LOGE("Native startup/runtime exception: %s", error.what());
+        std::lock_guard<std::mutex> lock(gGameMutex);
+        g_gameReady.store(false);
+        g_game = nullptr;
+    } catch (...) {
+        DV_LOGE("Unknown native startup/runtime exception");
+        std::lock_guard<std::mutex> lock(gGameMutex);
+        g_gameReady.store(false);
+        g_game = nullptr;
     }
 }
 
