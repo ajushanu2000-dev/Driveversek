@@ -204,7 +204,6 @@ float gltfComponentValue(const unsigned char* data, int componentType, bool norm
             return 0.0f;
     }
 }
-
 bool readGltfAttribute(const tinygltf::Model& model, int accessorIndex,
                        int expectedComponents, std::vector<float>& values) {
     if (accessorIndex < 0 || static_cast<size_t>(accessorIndex) >= model.accessors.size()) return false;
@@ -466,400 +465,6 @@ bool isVehicleVisible(const Mat4& viewProjection, const Vec3& position) {
     return std::abs(clipX) <= margin && std::abs(clipY) <= margin;
 }
 
-uint8_t hudGlyphRow(char ch, int row) {
-    static constexpr uint8_t kGlyphs[26][5] = {
-        {2,5,7,5,5}, {6,5,6,5,6}, {3,4,4,4,3}, {6,5,5,5,6}, {7,4,6,4,7},
-        {7,4,6,4,4}, {3,4,5,5,3}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,2},
-        {5,5,6,5,5}, {4,4,4,4,7}, {5,7,7,5,5}, {5,7,7,7,5}, {2,5,5,5,2},
-        {6,5,6,4,4}, {2,5,5,7,3}, {6,5,6,5,5}, {3,4,2,1,6}, {7,2,2,2,2},
-        {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5}, {5,5,2,2,2},
-        {7,1,2,4,7}
-    };
-    static constexpr uint8_t kDigits[10][5] = {
-        {7,5,5,5,7}, {2,6,2,2,7}, {6,1,7,4,7}, {6,1,3,1,6},
-        {5,5,7,1,1}, {7,4,6,1,6}, {3,4,7,5,7}, {7,1,2,2,2},
-        {7,5,7,5,7}, {7,5,7,1,6}
-    };
-    if (ch >= 'A' && ch <= 'Z') return kGlyphs[ch - 'A'][row];
-    if (ch >= '0' && ch <= '9') return kDigits[ch - '0'][row];
-    if (ch == '-') return row == 2 ? 7 : 0;
-    if (ch == ':') return row == 1 || row == 3 ? 2 : 0;
-    if (ch == '.') return row == 4 ? 2 : 0;
-    if (ch == ',') return row == 3 ? 2 : (row == 4 ? 4 : 0);
-    if (ch == '/') {
-        static constexpr uint8_t slashRows[5] = {1, 1, 2, 4, 4};
-        return slashRows[row];
-    }
-    return 0;
-}
-
-void appendHudTriangle(std::vector<Vertex3D>& vertices, float x0, float y0,
-                       float x1, float y1, float x2, float y2) {
-    vertices.push_back({{x0, y0, 0.0f}, {0.0f, 0.0f, 1.0f}});
-    vertices.push_back({{x1, y1, 0.0f}, {0.0f, 0.0f, 1.0f}});
-    vertices.push_back({{x2, y2, 0.0f}, {0.0f, 0.0f, 1.0f}});
-}
-
-void appendHudQuad(std::vector<Vertex3D>& vertices, float x0, float y0, float x1, float y1) {
-    const Vertex3D topLeft{{x0, y0, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    const Vertex3D topRight{{x1, y0, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    const Vertex3D bottomRight{{x1, y1, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    const Vertex3D bottomLeft{{x0, y1, 0.0f}, {0.0f, 0.0f, 1.0f}};
-    vertices.insert(vertices.end(), {topLeft, topRight, bottomRight,
-                                     topLeft, bottomRight, bottomLeft});
-}
-
-void appendHudRectPixels(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                        float centerX, float centerY, float width, float height) {
-    const float halfWidth = width / static_cast<float>(extent.width);
-    const float halfHeight = height / static_cast<float>(extent.height);
-    appendHudQuad(vertices, (centerX - halfWidth) * 2.0f - 1.0f,
-                  (centerY - halfHeight) * 2.0f - 1.0f,
-                  (centerX + halfWidth) * 2.0f - 1.0f,
-                  (centerY + halfHeight) * 2.0f - 1.0f);
-}
-
-void appendHudCircle(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                     float centerX, float centerY, float radiusPixels, float thicknessPixels) {
-    constexpr int kSegments = 48;
-    const float radiusX = radiusPixels / static_cast<float>(extent.width);
-    const float radiusY = radiusPixels / static_cast<float>(extent.height);
-    const float innerX = (radiusPixels - thicknessPixels) / static_cast<float>(extent.width);
-    const float innerY = (radiusPixels - thicknessPixels) / static_cast<float>(extent.height);
-    for (int i = 0; i < kSegments; ++i) {
-        const float a0 = static_cast<float>(i) * 6.28318530718f / kSegments;
-        const float a1 = static_cast<float>(i + 1) * 6.28318530718f / kSegments;
-        const float c0 = std::cos(a0);
-        const float s0 = std::sin(a0);
-        const float c1 = std::cos(a1);
-        const float s1 = std::sin(a1);
-        const float ox0 = (centerX + c0 * radiusX) * 2.0f - 1.0f;
-        const float oy0 = (centerY + s0 * radiusY) * 2.0f - 1.0f;
-        const float ox1 = (centerX + c1 * radiusX) * 2.0f - 1.0f;
-        const float oy1 = (centerY + s1 * radiusY) * 2.0f - 1.0f;
-        const float ix0 = (centerX + c0 * innerX) * 2.0f - 1.0f;
-        const float iy0 = (centerY + s0 * innerY) * 2.0f - 1.0f;
-        const float ix1 = (centerX + c1 * innerX) * 2.0f - 1.0f;
-        const float iy1 = (centerY + s1 * innerY) * 2.0f - 1.0f;
-        appendHudTriangle(vertices, ox0, oy0, ox1, oy1, ix1, iy1);
-        appendHudTriangle(vertices, ox0, oy0, ix1, iy1, ix0, iy0);
-    }
-}
-
-void appendHudFilledCircle(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                           float centerX, float centerY, float radiusPixels) {
-    constexpr int kSegments = 32;
-    const float radiusX = radiusPixels / static_cast<float>(extent.width);
-    const float radiusY = radiusPixels / static_cast<float>(extent.height);
-    for (int i = 0; i < kSegments; ++i) {
-        const float a0 = static_cast<float>(i) * 6.28318530718f / kSegments;
-        const float a1 = static_cast<float>(i + 1) * 6.28318530718f / kSegments;
-        appendHudTriangle(vertices, centerX * 2.0f - 1.0f, centerY * 2.0f - 1.0f,
-                          (centerX + std::cos(a0) * radiusX) * 2.0f - 1.0f,
-                          (centerY + std::sin(a0) * radiusY) * 2.0f - 1.0f,
-                          (centerX + std::cos(a1) * radiusX) * 2.0f - 1.0f,
-                          (centerY + std::sin(a1) * radiusY) * 2.0f - 1.0f);
-    }
-}
-
-void appendHudRoundedRect(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                          float centerX, float centerY, float width, float height, float radius) {
-    const float middleHeight = std::max(0.0f, height - 2.0f * radius);
-    const float middleWidth = std::max(0.0f, width - 2.0f * radius);
-    appendHudRectPixels(vertices, extent, centerX, centerY, width - 2.0f * radius, height);
-    appendHudRectPixels(vertices, extent, centerX, centerY, width, middleHeight);
-    for (float x : {-1.0f, 1.0f}) {
-        for (float y : {-1.0f, 1.0f}) {
-            const float cornerX = centerX + x * (width * 0.5f - radius) / extent.width;
-            const float cornerY = centerY + y * (height * 0.5f - radius) / extent.height;
-            appendHudFilledCircle(vertices, extent, cornerX, cornerY, radius);
-        }
-    }
-}
-
-void appendHudText(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                   const char* text, float centerX, float centerY, float cellPixels) {
-    std::vector<const char*> lines{ text };
-    for (const char* ch = text; *ch; ++ch) {
-        if (*ch == '\n') {
-            lines.clear();
-            const char* lineStart = text;
-            for (const char* p = text; ; ++p) {
-                if (*p == '\n' || *p == '\0') {
-                    lines.push_back(lineStart);
-                    if (*p == '\0') break;
-                    lineStart = p + 1;
-                }
-            }
-            break;
-        }
-    }
-
-    int totalHeight = static_cast<int>(lines.size()) * 6 - 1;
-    float rowOffset = -0.5f * static_cast<float>(totalHeight - 1) * cellPixels;
-    for (const char* line : lines) {
-        const char* lineEnd = line;
-        while (*lineEnd && *lineEnd != '\n') ++lineEnd;
-        const int length = static_cast<int>(lineEnd - line);
-        const float lineWidth = static_cast<float>(std::max(0, length * 4 - 1)) * cellPixels;
-        float xOffset = -0.5f * lineWidth;
-        for (const char* ch = line; ch != lineEnd; ++ch) {
-            for (int row = 0; row < 5; ++row) {
-                const uint8_t bits = hudGlyphRow(*ch, row);
-                for (int column = 0; column < 3; ++column) {
-                    if ((bits & (1u << (2 - column))) == 0) continue;
-                    const float x = centerX + (xOffset + static_cast<float>(column) * cellPixels +
-                                               cellPixels * 0.5f) / extent.width;
-                    const float y = centerY + (rowOffset + static_cast<float>(row) * cellPixels +
-                                               cellPixels * 0.5f) / extent.height;
-                    appendHudRectPixels(vertices, extent, x, y, cellPixels * 0.38f, cellPixels * 0.38f);
-                }
-            }
-            xOffset += cellPixels * 4.0f;
-        }
-        rowOffset += cellPixels * 6.0f;
-    }
-}
-
-void appendHudOutline(std::vector<Vertex3D>& vertices, VkExtent2D extent,
-                      float centerX, float centerY, float width, float height, float thickness) {
-    appendHudRectPixels(vertices, extent, centerX, centerY - height * 0.5f + thickness * 0.5f,
-                        width, thickness);
-    appendHudRectPixels(vertices, extent, centerX, centerY + height * 0.5f - thickness * 0.5f,
-                        width, thickness);
-    appendHudRectPixels(vertices, extent, centerX - width * 0.5f + thickness * 0.5f, centerY,
-                        thickness, height);
-    appendHudRectPixels(vertices, extent, centerX + width * 0.5f - thickness * 0.5f, centerY,
-                        thickness, height);
-}
-
-int hudTextLineLength(const char* text) {
-    int longest = 0;
-    int current = 0;
-    for (const char* ch = text; ; ++ch) {
-        if (*ch == '\n' || *ch == '\0') {
-            longest = std::max(longest, current);
-            current = 0;
-            if (*ch == '\0') return longest;
-        } else {
-            ++current;
-        }
-    }
-}
-
-void buildHudGeometry(const DriveVerseGame& game, VkExtent2D extent,
-                      std::vector<Vertex3D>& top, std::vector<Vertex3D>& controls,
-                      std::vector<Vertex3D>& gas, std::vector<Vertex3D>& brake,
-                      std::vector<Vertex3D>& accents, std::vector<Vertex3D>& labels,
-                      const MobilePhoneUiState& phoneUi,
-                      std::vector<Vertex3D>& phoneBackground,
-                      std::vector<Vertex3D>& phoneButtons,
-                      std::vector<Vertex3D>& phoneAccents,
-                      std::vector<Vertex3D>& phoneLabels) {
-    const float shortSide = static_cast<float>(std::min(extent.width, extent.height));
-    const float line = std::max(2.0f, shortSide * 0.0035f);
-    const float topWidth = static_cast<float>(extent.width) * 0.80f;
-    const float topHeight = static_cast<float>(extent.height) * 0.125f;
-    appendHudRoundedRect(top, extent, 0.50f, 0.075f, topWidth, topHeight, shortSide * 0.018f);
-
-    const float joystickX = 0.15f;
-    const float joystickY = 0.78f;
-    const float joystickRadius = shortSide * 0.125f;
-    appendHudFilledCircle(controls, extent, joystickX, joystickY, joystickRadius);
-    appendHudCircle(accents, extent, joystickX, joystickY, joystickRadius, line);
-    appendHudCircle(accents, extent, joystickX, joystickY, shortSide * 0.045f, line);
-    appendHudFilledCircle(accents, extent, joystickX, joystickY, shortSide * 0.026f);
-    appendHudText(labels, extent, "STEER", joystickX,
-                  joystickY + joystickRadius * 1.30f / extent.height,
-                  std::max(4.0f, shortSide * 0.009f));
-
-    const float buttonX = 0.925f;
-    const float buttonWidth = static_cast<float>(extent.width) * 0.135f;
-    const float buttonHeight = static_cast<float>(extent.height) * 0.078f;
-    const float actionYs[] = {0.1975f, 0.2825f, 0.3675f, 0.4525f,
-                              0.5375f, 0.6225f, 0.7075f};
-    const char* actionLabels[] = {
-        "ENTER/EXIT", "HAND-IK\nDOOR", "CAM", "LIGHTS", "LIFT", "PHONE\nSTOCKS", "HORN"
-    };
-    for (size_t i = 0; i < 7; ++i) {
-        appendHudRoundedRect(controls, extent, buttonX, actionYs[i], buttonWidth,
-                             buttonHeight, shortSide * 0.014f);
-        appendHudOutline(accents, extent, buttonX, actionYs[i], buttonWidth,
-                         buttonHeight, line);
-        const float cellPixels = std::min(shortSide * 0.010f,
-            buttonWidth * 0.88f / static_cast<float>(
-                std::max(1, hudTextLineLength(actionLabels[i]) * 4 - 1)));
-        appendHudText(labels, extent, actionLabels[i], buttonX, actionYs[i], cellPixels);
-    }
-
-    const float pedalY = 0.855f;
-    const float pedalWidth = static_cast<float>(extent.width) * 0.105f;
-    const float pedalHeight = static_cast<float>(extent.height) * 0.12f;
-    const float gasX = 0.70f;
-    const float brakeX = 0.815f;
-    appendHudRoundedRect(gas, extent, gasX, pedalY, pedalWidth, pedalHeight, shortSide * 0.018f);
-    appendHudRoundedRect(brake, extent, brakeX, pedalY, pedalWidth, pedalHeight, shortSide * 0.018f);
-    appendHudOutline(accents, extent, gasX, pedalY, pedalWidth, pedalHeight, line);
-    appendHudOutline(accents, extent, brakeX, pedalY, pedalWidth, pedalHeight, line);
-    appendHudText(labels, extent, "GAS", gasX, pedalY,
-                  std::min(shortSide * 0.012f, pedalWidth * 0.75f / 11.0f));
-    appendHudText(labels, extent, "BRAKE/REV", brakeX, pedalY,
-                  std::min(shortSide * 0.012f, pedalWidth * 0.75f / 35.0f));
-
-    int speed = 0;
-    std::string gearLabel = "G1";
-    std::string vehicleName = "ON FOOT";
-    const int activeVehicle = game.player().activeVehicleIndex;
-    if (activeVehicle >= 0 && static_cast<size_t>(activeVehicle) < game.vehicles().size()) {
-        const VehicleInstance& vehicle = game.vehicles()[static_cast<size_t>(activeVehicle)];
-        speed = static_cast<int>(std::lround(std::abs(vehicle.speedKmh)));
-        gearLabel = vehicle.isReversing ? "R" : "G" + std::to_string(vehicle.currentGear);
-        const size_t specIndex = static_cast<size_t>(vehicle.specIndex);
-        if (specIndex < game.vehicleCatalog().size()) {
-            vehicleName = game.vehicleCatalog()[specIndex].displayName;
-        }
-    }
-    if (vehicleName.size() > 19) vehicleName.resize(19);
-    std::transform(vehicleName.begin(), vehicleName.end(), vehicleName.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-    const std::string topText = "SPEED " + std::to_string(speed) + " KM/H  GEAR " +
-        gearLabel + "\nCASH INR " +
-        std::to_string(static_cast<long long>(std::max(0.0, game.economy().cashInr))) +
-        "  " + vehicleName;
-    const float textCell = std::min(shortSide * 0.009f,
-        topWidth * 0.92f / static_cast<float>(std::max(1, hudTextLineLength(
-            topText.c_str()) * 4 - 1)));
-    appendHudText(labels, extent, topText.c_str(), 0.50f, 0.075f, textCell);
-
-    if (!phoneUi.open) return;
-
-    const float phoneWidth = static_cast<float>(extent.width) * 0.76f;
-    const float phoneHeight = static_cast<float>(extent.height) * 0.80f;
-    const float phoneRadius = shortSide * 0.035f;
-    appendHudQuad(phoneBackground, -1.0f, -1.0f, 1.0f, 1.0f);
-    appendHudRoundedRect(phoneBackground, extent, 0.50f, 0.50f, phoneWidth,
-                         phoneHeight, phoneRadius);
-    appendHudOutline(phoneAccents, extent, 0.50f, 0.50f, phoneWidth,
-                     phoneHeight, line * 1.4f);
-    appendHudRoundedRect(phoneButtons, extent, 0.50f, 0.50f,
-                         phoneWidth - shortSide * 0.045f,
-                         phoneHeight - shortSide * 0.045f, phoneRadius * 0.70f);
-
-    appendHudText(phoneLabels, extent, "DRIVEVERSE PHONE", 0.43f, 0.145f,
-                  std::max(5.0f, shortSide * 0.012f));
-    appendHudText(phoneLabels, extent, "X", 0.835f, 0.145f,
-                  std::max(5.0f, shortSide * 0.015f));
-
-    const float tabXs[] = {0.27f, 0.42f, 0.57f, 0.72f};
-    const char* tabNames[] = {"STOCK", "BANK", "RTO", "GARAGE"};
-    const uint32_t page = std::min(phoneUi.page, 3u);
-    for (size_t i = 0; i < 4; ++i) {
-        appendHudRoundedRect(phoneButtons, extent, tabXs[i], 0.265f,
-                             phoneWidth * 0.135f, shortSide * 0.085f,
-                             shortSide * 0.014f);
-        if (i == page) {
-            appendHudRoundedRect(phoneAccents, extent, tabXs[i], 0.265f,
-                                 phoneWidth * 0.135f, shortSide * 0.085f,
-                                 shortSide * 0.014f);
-        }
-        appendHudOutline(phoneAccents, extent, tabXs[i], 0.265f,
-                         phoneWidth * 0.135f, shortSide * 0.085f, line);
-        appendHudText(phoneLabels, extent, tabNames[i], tabXs[i], 0.265f,
-                      std::max(4.0f, shortSide * 0.009f));
-    }
-
-    auto addPhoneButton = [&](float x, float y, const char* text, float width) {
-        appendHudRoundedRect(phoneButtons, extent, x, y, phoneWidth * width,
-                             shortSide * 0.095f, shortSide * 0.016f);
-        appendHudOutline(phoneAccents, extent, x, y, phoneWidth * width,
-                         shortSide * 0.095f, line);
-        const float cell = std::min(shortSide * 0.0105f,
-            phoneWidth * (width - 0.03f) / static_cast<float>(
-                std::max(1, hudTextLineLength(text) * 4 - 1)));
-        appendHudText(phoneLabels, extent, text, x, y, cell);
-    };
-
-    if (page == 0) {
-        if (game.stockMarket().empty()) return;
-        const size_t tickerIndex = phoneUi.selectedTicker % game.stockMarket().size();
-        const StockTicker& ticker = game.stockMarket()[tickerIndex];
-        const std::string tickerText = "TICKER " + ticker.symbol + "  " +
-            std::to_string(tickerIndex + 1) + "/36";
-        const std::string priceText = "PRICE INR " + std::to_string(ticker.currentPrice);
-        const std::string sharesText = "SHARES OWNED " + std::to_string(ticker.sharesOwned);
-        appendHudText(phoneLabels, extent, "10 YEAR STOCK MARKET", 0.50f, 0.355f,
-                      shortSide * 0.009f);
-        appendHudText(phoneLabels, extent, tickerText.c_str(), 0.50f, 0.405f, shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, priceText.c_str(), 0.50f, 0.475f, shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, sharesText.c_str(), 0.50f, 0.545f, shortSide * 0.010f);
-        addPhoneButton(0.34f, 0.655f, "PREV TICKER", 0.28f);
-        addPhoneButton(0.66f, 0.655f, "NEXT TICKER", 0.28f);
-        addPhoneButton(0.34f, 0.765f, "BUY 10", 0.28f);
-        addPhoneButton(0.66f, 0.765f, "SELL 10", 0.28f);
-    } else if (page == 1) {
-        const std::string cashText = "CASH INR " +
-            std::to_string(static_cast<long long>(std::max(0.0, game.economy().cashInr)));
-        const std::string loanText = "LOAN INR " +
-            std::to_string(static_cast<long long>(game.economy().loanBalanceInr));
-        appendHudText(phoneLabels, extent, "BANK AND LOANS", 0.50f, 0.37f,
-                      shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, cashText.c_str(), 0.50f, 0.435f, shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, loanText.c_str(), 0.50f, 0.515f, shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, "INTEREST 9.5 PERCENT", 0.50f, 0.585f,
-                      shortSide * 0.009f);
-        addPhoneButton(0.50f, 0.735f, "TAKE INR 5,00,000 LOAN", 0.55f);
-    } else if (page == 2) {
-        const int vehicleIndex = phoneUi.selectedVehicleIndex >= 0 &&
-            static_cast<size_t>(phoneUi.selectedVehicleIndex) < game.vehicles().size()
-            ? phoneUi.selectedVehicleIndex : std::max(0, game.player().activeVehicleIndex);
-        std::string plate = "NO VEHICLE";
-        std::string status = "REGISTERED";
-        if (vehicleIndex >= 0 && static_cast<size_t>(vehicleIndex) < game.vehicles().size()) {
-            const VehicleInstance& vehicle = game.vehicles()[static_cast<size_t>(vehicleIndex)];
-            plate = vehicle.plateNumber;
-            status = vehicle.rtoRegistered ? "STATUS REGISTERED" : "STATUS UNREGISTERED";
-        }
-        appendHudText(phoneLabels, extent, "RTO REGISTRATION", 0.50f, 0.37f,
-                      shortSide * 0.010f);
-        const std::string plateText = "PLATE " + plate;
-        appendHudText(phoneLabels, extent, plateText.c_str(), 0.50f, 0.45f,
-                      shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, status.c_str(), 0.50f, 0.53f,
-                      shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, "RTO FEE INR 18500", 0.50f, 0.60f,
-                      shortSide * 0.009f);
-        addPhoneButton(0.50f, 0.735f, "REGISTER VEHICLE", 0.48f);
-    } else {
-        if (game.vehicleCatalog().empty()) return;
-        const size_t vehicleIndex = static_cast<size_t>(std::max(0, phoneUi.selectedVehicleIndex)) %
-                                    game.vehicleCatalog().size();
-        const VehicleSpec& spec = game.vehicleCatalog()[vehicleIndex];
-        appendHudText(phoneLabels, extent, "GARAGE CARS", 0.50f, 0.37f,
-                      shortSide * 0.010f);
-        const std::string carText = "CAR " + std::to_string(vehicleIndex + 1) + "/33";
-        std::string name = spec.displayName;
-        std::transform(name.begin(), name.end(), name.begin(),
-                       [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-        if (name.size() > 25) name.resize(25);
-        appendHudText(phoneLabels, extent, carText.c_str(), 0.50f, 0.43f,
-                      shortSide * 0.010f);
-        appendHudText(phoneLabels, extent, name.c_str(), 0.50f, 0.52f,
-                      std::min(shortSide * 0.010f,
-                          phoneWidth * 0.86f / static_cast<float>(std::max<size_t>(1, name.size() * 4))));
-        addPhoneButton(0.34f, 0.655f, "PREV CAR", 0.28f);
-        addPhoneButton(0.66f, 0.655f, "NEXT CAR", 0.28f);
-        addPhoneButton(0.50f, 0.765f, "SELECT / DRIVE", 0.44f);
-    }
-    if (!phoneUi.status.empty()) {
-        std::string status = phoneUi.status;
-        std::transform(status.begin(), status.end(), status.begin(),
-                       [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-        if (status.size() > 36) status.resize(36);
-        appendHudText(phoneLabels, extent, status.c_str(), 0.50f, 0.855f,
-                      std::min(shortSide * 0.0085f,
-                          phoneWidth * 0.92f / static_cast<float>(std::max<size_t>(1, status.size() * 4))));
-    }
-}
 }  // namespace
 
 uint32_t VulkanRenderer::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const {
@@ -1904,7 +1509,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
 
     float dayFactor = clampf(std::sin((game.timeOfDayHours() - 6.0f) * (3.14159f / 12.0f)), 0.05f, 1.0f);
     VkClearValue clears[2]{};
-    clears[0].color = {{0.10f * dayFactor, 0.32f * dayFactor, 0.62f * dayFactor, 1.0f}};
+    clears[0].color = {{0.34f * dayFactor + 0.14f, 0.62f * dayFactor + 0.18f, 0.90f * dayFactor + 0.10f, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
 
     VkRenderPassBeginInfo rpBI{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -1937,9 +1542,11 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
 
     game.buildRenderInstances(frameInstances_);
     static const char* const mainCharacterCandidates[] = {
-        "citizen_npc_pack/freya.glb", "freya.glb",
-        "citizen_npc_pack/girl.glb", "girl.glb",
-        "citizen_npc_pack/female.glb", "female.glb"
+        "lucia.glb", "citizen_npc_pack/lucia.glb",
+        "lucia_4k.glb", "citizen_npc_pack/lucia_4k.glb",
+        "freya.glb", "citizen_npc_pack/freya.glb",
+        "girl.glb", "citizen_npc_pack/girl.glb",
+        "female.glb", "citizen_npc_pack/female.glb"
     };
     for (RenderBoxInstance& box : frameInstances_) {
         if (!box.mainCharacter) continue;
@@ -1985,12 +1592,12 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     }
 
     for (const auto& box : frameInstances_) {
+        if (box.mainCharacter && box.assetModelInstance) continue;
         if (!box.assetFile.empty()) {
             const auto available = glbAssetAvailable_.find(box.assetFile);
-            const bool glbLoaded = available != glbAssetAvailable_.end() && available->second &&
-                                   gltfModels_.find(box.assetFile) != gltfModels_.end();
-            if (glbLoaded && !box.assetOverlay) continue;
-            if (glbLoaded && box.assetOverlay) continue;
+            const bool glbReady = available != glbAssetAvailable_.end() && available->second &&
+                                  failedGlbAssets_.find(box.assetFile) == failedGlbAssets_.end();
+            if (glbReady) continue;
         }
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
@@ -2009,7 +1616,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         pc.metallicEmissiveWindTime[3] = elapsedTime;
         pc.camXZSunMat[0] = camPos.x;
         pc.camXZSunMat[1] = camPos.z;
-        pc.camXZSunMat[2] = dayFactor * 2.2f;
+        pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
         pc.camXZSunMat[3] = static_cast<float>(box.materialType) + box.clearcoat * 0.5f;
 
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
@@ -2070,7 +1677,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
-            pc.camXZSunMat[2] = dayFactor * 2.2f;
+            pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
             pc.camXZSunMat[3] = static_cast<float>(box.materialType);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -2107,7 +1714,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
-            pc.camXZSunMat[2] = dayFactor * 2.2f;
+            pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
             pc.camXZSunMat[3] = static_cast<float>(MaterialType4K::CarClearcoat4K);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
