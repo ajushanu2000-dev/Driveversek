@@ -691,3 +691,4 @@ public final class MainActivity extends NativeActivity {
             return left == null ? right == null : left.equals(right);
         }
     }
+}
