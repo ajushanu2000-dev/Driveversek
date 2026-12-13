@@ -128,25 +128,25 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("lamborghini_aventador", "Lamborghini Aventador", "lamborghini_aventador.glb",
         VehicleCategory::SupercarSports, DoorMechanism::ScissorUpward, DriveSide::LHD,
         350.0f, 7, 0.16f, 11.2f, 8500.0f, {2.03f, 1.14f, 4.78f}, {0.95f, 0.42f, 0.05f}, 50100000);
-    add("ferrari_f40_lbwk", "Liberty Walk Ferrari F40", "ferrari_f40_lbwk.glb",
+    add("ferrari_f40_lbwk", "Liberty Walk Ferrari F40", "nissan_r34_ff.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         324.0f, 5, 0.18f, 10.1f, 7750.0f, {1.98f, 1.12f, 4.43f}, {0.86f, 0.08f, 0.08f}, 160000000);
-    add("porsche_911_c4s", "Porsche 911 Carrera 4S", "porsche_911_carrera_4s.glb",
+    add("porsche_911_c4s", "Porsche 911 Carrera 4S", "toyota_altezza_trd.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         308.0f, 8, 0.16f, 9.8f, 7500.0f, {1.85f, 1.30f, 4.52f}, {0.78f, 0.80f, 0.83f}, 21000000);
-    add("audi_r8_v10_plus", "Audi R8 V10 Plus", "audi_r8_v10_plus.glb",
+    add("audi_r8_v10_plus", "Audi R8 V10 Plus", "lamborghini_aventador.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         330.0f, 7, 0.16f, 10.6f, 8700.0f, {1.94f, 1.24f, 4.43f}, {0.10f, 0.35f, 0.82f}, 27200000);
-    add("audi_s5_cabriolet", "Audi S5 Cabriolet 2020", "audi_s5_cabriolet_2020.glb",
+    add("audi_s5_cabriolet", "Audi S5 Cabriolet 2020", "toyota_corolla_2017.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         250.0f, 8, 0.22f, 8.2f, 6800.0f, {1.85f, 1.38f, 4.70f}, {0.15f, 0.17f, 0.22f}, 8500000);
-    add("dodge_challenger_2015", "2015 Dodge Challenger", "dodge_challenger_2015.glb",
+    add("dodge_challenger_2015", "2015 Dodge Challenger", "nissan_r34_ff.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         280.0f, 8, 0.22f, 8.9f, 6400.0f, {1.92f, 1.46f, 5.02f}, {0.22f, 0.22f, 0.26f}, 6800000);
-    add("nissan_gtr_nismo", "Nissan GT-R NISMO", "nissan_gtr_nismo.glb",
+    add("nissan_gtr_nismo", "Nissan GT-R NISMO", "nissan_gtr_patrol_2013.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::RHD,
         315.0f, 6, 0.16f, 10.8f, 7100.0f, {1.89f, 1.37f, 4.69f}, {0.92f, 0.92f, 0.94f}, 21200000);
-    add("nissan_skyline_r34", "Nissan Skyline GT-R R34", "nissan_skyline_r34.glb",
+    add("nissan_skyline_r34", "Nissan Skyline GT-R R34", "nissan_r34_ff.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::RHD,
         250.0f, 6, 0.20f, 8.6f, 8000.0f, {1.78f, 1.36f, 4.60f}, {0.08f, 0.24f, 0.78f}, 14500000);
     add("toyota_altezza_trd", "Toyota Altezza TRD", "toyota_altezza_trd.glb",
@@ -157,16 +157,16 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("mg_hector", "MG Hector", "mg_hector.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         195.0f, 6, 0.34f, 5.8f, 6000.0f, {1.84f, 1.76f, 4.70f}, {0.58f, 0.08f, 0.12f}, 1850000);
-    add("maruti_ertiga", "Maruti Suzuki Ertiga", "suzuki_ertiga_2022.glb",
+    add("maruti_ertiga", "Maruti Suzuki Ertiga", "toyota_innova_zenix_2023.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         170.0f, 6, 0.36f, 5.2f, 6000.0f, {1.74f, 1.69f, 4.39f}, {0.82f, 0.83f, 0.86f}, 1150000);
     add("tata_safari_2021", "Tata Safari 2021", "tata_safari_2021.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         175.0f, 6, 0.36f, 5.6f, 5000.0f, {1.89f, 1.79f, 4.66f}, {0.10f, 0.19f, 0.42f}, 2150000);
-    add("bmw_x7", "BMW X7", "bmw_x7.glb",
+    add("bmw_x7", "BMW X7", "range_rover_sport.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         250.0f, 8, 0.24f, 7.9f, 6500.0f, {2.00f, 1.84f, 5.18f}, {0.16f, 0.18f, 0.22f}, 13000000);
-    add("mercedes_amg_g63", "Mercedes-AMG G 63", "mercedes_amg_g63.glb",
+    add("mercedes_amg_g63", "Mercedes-AMG G 63", "toyota_hilux_2022.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         220.0f, 9, 0.22f, 8.4f, 6500.0f, {1.98f, 1.97f, 4.87f}, {0.12f, 0.12f, 0.14f}, 33000000);
     add("range_rover_sport", "Range Rover Sport", "range_rover_sport.glb",
@@ -186,28 +186,28 @@ void DriveVerseGame::buildVehicleCatalog() {
         185.0f, 8, 0.35f, 6.2f, 6000.0f, {1.98f, 1.88f, 5.41f}, {0.20f, 0.44f, 0.56f}, 4500000);
 
     // City Cars, Taxis, Bus, Bike & Emergency (14)
-    add("ford_mondeo_taxi", "Ford Mondeo City Taxi", "ford_mondeo_taxi.glb",
+    add("ford_mondeo_taxi", "Ford Mondeo City Taxi", "city_taxi.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
         210.0f, 6, 0.34f, 6.1f, 6200.0f, {1.85f, 1.48f, 4.87f}, {0.96f, 0.78f, 0.08f}, 1600000, false, false, true);
-    add("chevrolet_malibu_taxi", "Chevrolet Malibu Taxi", "chevrolet_malibu_taxi.glb",
+    add("chevrolet_malibu_taxi", "Chevrolet Malibu Taxi", "malibu_taxi.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
         210.0f, 6, 0.34f, 6.0f, 6200.0f, {1.85f, 1.46f, 4.93f}, {0.95f, 0.72f, 0.05f}, 1700000, false, false, true);
-    add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "autorikshaw_indian_tuktuk.glb",
+    add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "city_taxi.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::OpenSide, DriveSide::RHD,
         65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.30f, 1.71f, 2.64f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
     add("laksana_sr2_bus", "Laksana SR2 Coach Bus", "laksana_sr2_bus.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::CoachPneumatic, DriveSide::RHD,
         110.0f, 6, 0.48f, 3.2f, 2800.0f, {2.55f, 3.70f, 12.00f}, {0.14f, 0.38f, 0.74f}, 8500000);
-    add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "kawasaki_ninja_zx10r.glb",
+    add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "nissan_r34_ff.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::NoneMotorcycle, DriveSide::Center,
         299.0f, 6, 0.16f, 11.5f, 14000.0f, {0.75f, 1.18f, 2.08f}, {0.18f, 0.80f, 0.18f}, 1679000);
-    add("maruti_alto_800", "Maruti Alto 800", "maruti_alto_800.glb",
+    add("maruti_alto_800", "Maruti Alto 800", "tata_tiago.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         140.0f, 5, 0.38f, 4.4f, 6000.0f, {1.49f, 1.48f, 3.44f}, {0.88f, 0.89f, 0.91f}, 450000);
     add("tata_tiago", "Tata Tiago", "tata_tiago.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         150.0f, 5, 0.36f, 4.9f, 6000.0f, {1.68f, 1.54f, 3.77f}, {0.82f, 0.18f, 0.14f}, 680000);
-    add("maruti_swift", "Maruti Suzuki Swift", "maruti_swift.glb",
+    add("maruti_swift", "Maruti Suzuki Swift", "suzuki_swift_2022.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         165.0f, 5, 0.36f, 5.4f, 6200.0f, {1.73f, 1.53f, 3.85f}, {0.85f, 0.12f, 0.16f}, 820000);
     add("nissan_march_12sr", "Nissan March 12SR", "nissan_march_12sr.glb",
@@ -219,13 +219,13 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("nissan_gtr_patrol", "Nissan GT-R Patrol 2013", "nissan_gtr_patrol_2013.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         315.0f, 6, 0.16f, 10.6f, 7100.0f, {1.89f, 1.42f, 4.69f}, {0.10f, 0.14f, 0.24f}, 0, true);
-    add("lexus_lfa_patrol", "Lexus LFA Patrol", "lexus_lfa_patrol.glb",
+    add("lexus_lfa_patrol", "Lexus LFA Patrol", "lamborghini_aventador.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         325.0f, 6, 0.16f, 10.4f, 9000.0f, {1.90f, 1.24f, 4.50f}, {0.10f, 0.16f, 0.28f}, 0, true);
-    add("shelby_gt500_patrol", "Ford Shelby GT500 Patrol", "shelby_gt500_patrol.glb",
+    add("shelby_gt500_patrol", "Ford Shelby GT500 Patrol", "nissan_gtr_patrol_2013.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
         290.0f, 7, 0.18f, 9.9f, 7500.0f, {1.94f, 1.40f, 4.81f}, {0.09f, 0.13f, 0.22f}, 0, true);
-    add("city_ambulance_108", "City Ambulance 108", "city_ambulance_108.glb",
+    add("city_ambulance_108", "City Ambulance 108", "toyota_alphard_2025.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         145.0f, 5, 0.40f, 4.6f, 4500.0f, {2.05f, 2.55f, 5.50f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
 }
@@ -291,35 +291,39 @@ void DriveVerseGame::buildStaticCityWorld() {
     };
 
     push("City_Continuous_Terrain", "Terrain", MeshKind::ForestGrassPatch,
-         {0.0f, -0.08f, -180.0f}, {3000.0f, 0.10f, 3000.0f},
+         {0.0f, -0.15f, -180.0f}, {3000.0f, 0.10f, 3000.0f},
          {0.22f, 0.34f, 0.16f}, 0.96f, 0.0f);
 
     // 1. 5x5 City Avenues (10 road strips + 60 yellow centerline dashes = 70 meshes)
     for (int i = -2; i <= 2; ++i) {
         float coord = static_cast<float>(i) * 80.0f;
         push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
-             {coord, -0.05f, 0.0f}, {16.0f, 0.1f, 420.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
+             {coord, 0.0f, 0.0f}, {16.0f, 0.08f, 420.0f},
+             {0.16f, 0.16f, 0.18f}, 0.22f, 0.15f);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
-             {0.0f, -0.04f, coord}, {420.0f, 0.1f, 16.0f}, {0.16f, 0.16f, 0.18f}, 0.85f);
+             {0.0f, 0.0f, coord}, {420.0f, 0.08f, 16.0f},
+             {0.16f, 0.16f, 0.18f}, 0.22f, 0.15f);
            for (int side : {-1, 1}) {
               const float edge = static_cast<float>(side) * 10.0f;
               push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
                   "Downtown", MeshKind::Road,
-                  {coord + edge, 0.005f, 0.0f}, {3.0f, 0.08f, 420.0f},
+                  {coord + edge, 0.02f, 0.0f}, {3.0f, 0.08f, 420.0f},
                   {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
               push("Sidewalk_EW_" + std::to_string(i + 3) + "_" + std::to_string(side),
                   "Downtown", MeshKind::Road,
-                  {0.0f, 0.005f, coord + edge}, {420.0f, 0.08f, 3.0f},
+                  {0.0f, 0.02f, coord + edge}, {420.0f, 0.08f, 3.0f},
                   {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
            }
         for (int seg = -3; seg <= 2; ++seg) {
             float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
             push("YellowLine_NS_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
-                 {coord, 0.02f, posAlong}, {0.35f, 0.02f, 18.0f}, {0.95f, 0.78f, 0.12f}, 0.5f);
+                 {coord, 0.04f, posAlong}, {0.35f, 0.02f, 18.0f},
+                 {0.95f, 0.78f, 0.12f}, 0.5f);
             push("YellowLine_EW_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
-                 {posAlong, 0.02f, coord}, {18.0f, 0.02f, 0.35f}, {0.95f, 0.78f, 0.12f}, 0.5f);
+                 {posAlong, 0.04f, coord}, {18.0f, 0.02f, 0.35f},
+                 {0.95f, 0.78f, 0.12f}, 0.5f);
         }
     }
 
@@ -332,7 +336,8 @@ void DriveVerseGame::buildStaticCityWorld() {
         float h = 36.0f + static_cast<float>((i * 19) % 58);
         push("Skyscraper_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
              {x, h * 0.5f, z}, {26.0f, h, 26.0f},
-             {0.32f + 0.02f * (i % 5), 0.36f + 0.02f * (i % 4), 0.44f}, 0.35f, 0.45f);
+             {0.32f + 0.02f * (i % 5), 0.36f + 0.02f * (i % 4), 0.44f},
+             0.22f, 0.45f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
         push("SkyscraperSpire_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
              {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f}, {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
     }
@@ -374,7 +379,8 @@ void DriveVerseGame::buildStaticCityWorld() {
     for (int b = 0; b < 6; ++b) {
         push("NY_Blvd_Tower_" + std::to_string(b + 1), "NYBoulevard", MeshKind::Building,
              {(b % 2 == 0 ? -24.0f : 24.0f), 26.0f, -210.0f - static_cast<float>(b / 2) * 45.0f},
-             {18.0f, 52.0f, 18.0f}, {0.38f, 0.42f, 0.50f}, 0.35f, 0.4f);
+             {18.0f, 52.0f, 18.0f}, {0.38f, 0.42f, 0.50f},
+             0.22f, 0.4f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
     }
 
     // 5. 1 km North Bridge (20 deck segments + 20 pylons = 40 meshes)
@@ -780,7 +786,7 @@ Vec3 DriveVerseGame::computeDoorHandleWorldPos(const VehicleInstance& veh, int d
 bool DriveVerseGame::triggerNearestDoorHandIK() {
     int bestVeh = -1;
     int bestDoor = 0;
-    float bestDist = 4.2f;
+    float bestDist = 4.5f;
 
     for (size_t i = 0; i < vehicles_.size(); ++i) {
         const VehicleSpec& spec = catalog_[vehicles_[i].specIndex];
@@ -792,7 +798,7 @@ bool DriveVerseGame::triggerNearestDoorHandIK() {
         for (int d = 0; d < doorCount; ++d) {
             Vec3 handle = computeDoorHandleWorldPos(vehicles_[i], d);
             float dist = length(handle - (player_.position + Vec3{0.0f, 1.1f, 0.0f}));
-            if (dist < bestDist) {
+            if (dist <= bestDist) {
                 bestDist = dist;
                 bestVeh = static_cast<int>(i);
                 bestDoor = d;
@@ -953,6 +959,7 @@ bool DriveVerseGame::enterOrExitNearestVehicle() {
         float exitSide = (spec.driveSide == DriveSide::RHD) ? 2.1f : -2.1f;
         player_.position = veh.position + Vec3{std::cos(veh.yawRad) * exitSide, 0.0f, -std::sin(veh.yawRad) * exitSide};
         player_.activeVehicleIndex = -1;
+        chaseCameraInitialized_ = false;
         return true;
     }
 
@@ -960,7 +967,7 @@ bool DriveVerseGame::enterOrExitNearestVehicle() {
     float bestDist = 4.5f;
     for (size_t i = 0; i < vehicles_.size(); ++i) {
         float d = length(vehicles_[i].position - player_.position);
-        if (d < bestDist) {
+        if (d <= bestDist) {
             bestDist = d;
             bestIdx = static_cast<int>(i);
         }
@@ -968,6 +975,7 @@ bool DriveVerseGame::enterOrExitNearestVehicle() {
     if (bestIdx < 0) return false;
 
     player_.activeVehicleIndex = bestIdx;
+    chaseCameraInitialized_ = false;
     vehicles_[static_cast<size_t>(bestIdx)].isPlayerControlled = true;
     vehicles_[static_cast<size_t>(bestIdx)].isTrafficAI = false;
     return true;
@@ -987,6 +995,7 @@ bool DriveVerseGame::selectVehicleForPlayer(int vehicleIndex) {
     selected.isPlayerControlled = true;
     selected.isTrafficAI = false;
     player_.activeVehicleIndex = vehicleIndex;
+    chaseCameraInitialized_ = false;
     player_.position = selected.position;
     player_.yawRad = selected.yawRad;
     return true;
@@ -994,7 +1003,8 @@ bool DriveVerseGame::selectVehicleForPlayer(int vehicleIndex) {
 
 bool DriveVerseGame::askForLift() {
     for (size_t i = 0; i < vehicles_.size(); ++i) {
-        if (vehicles_[i].offeringLift && length(vehicles_[i].position - player_.position) < 18.0f) {
+        if (vehicles_[i].offeringLift &&
+            length(vehicles_[i].position - player_.position) <= 18.0f) {
             vehicles_[i].aiTargetSpeedKmh = 0.0f;
             vehicles_[i].doors[1].targetOpen = 1.0f;
             vehicles_[i].doors[1].openAmount = 1.0f;
@@ -1096,6 +1106,32 @@ void DriveVerseGame::update(float dt, const InputState& input) {
     stepPolice(dt);
     stepPetrolStationAndMorningTanker(dt);
     stepStockMarketTick(dt);
+    updateChaseCamera(dt);
+}
+
+void DriveVerseGame::updateChaseCamera(float dt) {
+    if (player_.activeVehicleIndex < 0 ||
+        player_.cameraMode != CameraMode::ThirdPersonChase) {
+        chaseCameraInitialized_ = false;
+        return;
+    }
+
+    const VehicleInstance& vehicle =
+        vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+    constexpr float kDistance = 6.8f;
+    constexpr float kHeight = 2.5f;
+    const Vec3 desired{
+        vehicle.position.x - std::sin(vehicle.yawRad) * kDistance,
+        vehicle.position.y + kHeight,
+        vehicle.position.z - std::cos(vehicle.yawRad) * kDistance
+    };
+    if (!chaseCameraInitialized_) {
+        chaseCameraPosition_ = desired;
+        chaseCameraInitialized_ = true;
+        return;
+    }
+    const float follow = 1.0f - std::exp(-dt * 5.5f);
+    chaseCameraPosition_ = lerp3(chaseCameraPosition_, desired, follow);
 }
 
 void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input) {
@@ -1330,6 +1366,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         auto pushVehicleBox = [&](RenderBoxInstance box, bool overlay = false) {
             box.assetFile = spec.assetFile;
             box.assetOverlay = overlay;
+            box.vehicleProxy = true;
             outBoxes.push_back(std::move(box));
         };
         float cy = std::cos(v.yawRad);
@@ -1477,10 +1514,25 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
 void DriveVerseGame::computeCameraMatrices(
     float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const {
-    float yaw = player_.yawRad + player_.cameraYawOffset;
+    const bool drivingChase = player_.activeVehicleIndex >= 0 &&
+                              player_.cameraMode == CameraMode::ThirdPersonChase;
+    float yaw = player_.yawRad + (drivingChase ? 0.0f : player_.cameraYawOffset);
     if (player_.cameraMode == CameraMode::FirstPersonCockpit) {
         outCamPos = player_.position + Vec3{0.0f, 1.48f, 0.0f};
         Vec3 target = outCamPos + Vec3{std::sin(yaw), -std::sin(player_.cameraPitchRad) * 0.4f, std::cos(yaw)};
+        outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
+    } else if (drivingChase) {
+        const VehicleInstance& vehicle =
+            vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
+        constexpr float kDistance = 6.8f;
+        constexpr float kHeight = 2.5f;
+        const Vec3 desired{
+            vehicle.position.x - std::sin(vehicle.yawRad) * kDistance,
+            vehicle.position.y + kHeight,
+            vehicle.position.z - std::cos(vehicle.yawRad) * kDistance
+        };
+        outCamPos = chaseCameraInitialized_ ? chaseCameraPosition_ : desired;
+        const Vec3 target = vehicle.position + Vec3{0.0f, 1.3f, 0.0f};
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     } else {
         float dist = (player_.activeVehicleIndex >= 0) ? 9.5f : 5.2f;

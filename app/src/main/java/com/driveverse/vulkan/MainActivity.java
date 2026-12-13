@@ -6,106 +6,45 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 
 public final class MainActivity extends NativeActivity {
-    private static volatile boolean nativeLibraryLoaded;
-
-    static {
-        try {
-            System.loadLibrary("driveverse_vulkan");
-            nativeLibraryLoaded = true;
-        } catch (Throwable ignored) {
-            nativeLibraryLoaded = false;
-        }
-    }
-
-    private final Handler hudHandler = new Handler(Looper.getMainLooper());
     private HudView hudView;
-    private volatile boolean destroyed;
-    private boolean nativeAttached;
 
-    private native boolean nativeAttach();
+    private native void nativeAttach();
     private native void nativeDetach();
     private native void nativeTouch(int action, float x, float y, int pointerId);
-    private final Runnable hudRefresh = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                if (destroyed) return;
-                if (nativeLibraryLoaded && !nativeAttached) nativeAttached = nativeAttach();
-                HudView view = hudView;
-                if (view != null) view.invalidate();
-            } catch (Throwable ignored) {
-                nativeAttached = false;
-            } finally {
-                if (!destroyed) hudHandler.postDelayed(this, 50L);
-            }
-        }
-    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        try {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            hudView = new HudView();
-            getWindow().getDecorView().post(() -> {
-                try {
-                    if (!destroyed && hudView != null) {
-                        getWindow().addContentView(hudView, new ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT));
-                    }
-                } catch (Throwable ignored) {
-                    hudView = null;
-                }
-            });
-            hudHandler.post(hudRefresh);
-        } catch (Throwable ignored) {
-            hudView = null;
-        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hudView = new HudView();
+        getWindow().addContentView(hudView, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        nativeAttach();
     }
 
     @Override
     protected void onDestroy() {
-        destroyed = true;
-        hudHandler.removeCallbacks(hudRefresh);
-        try {
-            if (nativeLibraryLoaded && nativeAttached) nativeDetach();
-        } catch (Throwable ignored) {
-            // Native teardown must not prevent the Activity from finishing.
-        } finally {
-            nativeAttached = false;
-            hudView = null;
-        }
+        nativeDetach();
+        hudView = null;
         super.onDestroy();
     }
 
-    private void updateHud(boolean driving, int speedKmh, String gear, long cashInr,
-                           boolean nearVehicle, boolean nearLift, boolean lightsOn,
+    private void updateHud(boolean driving, int speedKmh, int fuelPercent,
+                           float steeringAngleDegrees, String gear, long cashInr,
+                           boolean nearCar, boolean nearLift, boolean lightsOn,
                            boolean phoneOpen, int phonePage, String primary,
                            String secondary, String tertiary, String status) {
-        try {
-            HudState next = new HudState(driving, speedKmh, gear, cashInr,
-                    nearVehicle, nearLift, lightsOn, phoneOpen, phonePage,
-                    primary, secondary, tertiary, status);
-            HudView view = hudView;
-            if (view != null) view.post(() -> {
-                try {
-                    if (!destroyed) view.update(next);
-                } catch (Throwable ignored) {
-                    // A UI update failure must not escape through JNI.
-                }
-            });
-        } catch (Throwable ignored) {
-            // A malformed HUD update must not escape through JNI.
-        }
+        HudView view = hudView;
+        if (view == null) return;
+        view.update(new HudState(driving, speedKmh, fuelPercent, steeringAngleDegrees,
+                gear, cashInr, nearCar, nearLift, lightsOn, phoneOpen, phonePage,
+                primary, secondary, tertiary, status));
     }
 
     private final class HudView extends View {
@@ -159,12 +98,13 @@ public final class MainActivity extends NativeActivity {
             }
 
             if (current.driving) {
-                pill(canvas, width * 0.48f, height * 0.075f, width * 0.59f,
-                        height * 0.095f, shortSide * 0.026f);
-                label(canvas, "SPEED " + current.speedKmh + " KM/H   " + current.gear
-                        + "   INR " + current.cashInr, width * 0.48f, height * 0.075f);
+                pill(canvas, width * 0.50f, height * 0.91f, shortSide * 0.47f,
+                        shortSide * 0.085f, shortSide * 0.026f);
+                label(canvas, current.speedKmh + " KM/H   " + current.gear + "   FUEL "
+                        + current.fuelPercent + "%", width * 0.50f, height * 0.91f);
                 phoneButton(canvas, width * 0.95f, height * 0.075f, shortSide);
-                drawJoystick(canvas, width, height, shortSide, "STEER");
+                drawSteeringWheel(canvas, width, height, shortSide,
+                        current.steeringAngleDegrees);
                 drawPedal(canvas, width * 0.75f, height * 0.85f, width * 0.13f,
                         height * 0.18f, shortSide, "GAS", Color.rgb(27, 128, 79));
                 drawPedal(canvas, width * 0.91f, height * 0.85f, width * 0.13f,
@@ -183,17 +123,41 @@ public final class MainActivity extends NativeActivity {
                 label(canvas, "INR " + current.cashInr, width * 0.145f, height * 0.075f);
                 phoneButton(canvas, width * 0.95f, height * 0.075f, shortSide);
                 drawJoystick(canvas, width, height, shortSide, "MOVE");
-                if (current.nearVehicle) {
+                if (current.nearCar) {
                     drawAction(canvas, width * 0.85f, height * 0.45f, width,
-                            height, shortSide, "ENTER");
+                            height, shortSide, "ENTER CAR");
                     drawAction(canvas, width * 0.85f, height * 0.56f, width,
                             height, shortSide, "HAND-IK DOOR");
                 }
                 if (current.nearLift) {
                     drawAction(canvas, width * 0.85f, height * 0.67f, width,
-                            height, shortSide, "LIFT");
+                            height, shortSide, "ASK LIFT");
                 }
             }
+        }
+
+        private void drawSteeringWheel(Canvas canvas, float width, float height,
+                                       float shortSide, float angleDegrees) {
+            float centerX = width * 0.14f;
+            float centerY = height * 0.79f;
+            float radius = shortSide * 0.105f;
+            canvas.save();
+            canvas.rotate(angleDegrees, centerX, centerY);
+            fill.setColor(Color.argb(0xB8, 0x0F, 0x17, 0x2A));
+            canvas.drawCircle(centerX, centerY, radius, fill);
+            icon.setStrokeWidth(Math.max(3.0f, density * 3.2f));
+            canvas.drawCircle(centerX, centerY, radius * 0.82f, icon);
+            canvas.drawLine(centerX, centerY, centerX, centerY - radius * 0.80f, icon);
+            canvas.drawLine(centerX, centerY, centerX - radius * 0.68f,
+                    centerY + radius * 0.46f, icon);
+            canvas.drawLine(centerX, centerY, centerX + radius * 0.68f,
+                    centerY + radius * 0.46f, icon);
+            fill.setColor(Color.argb(0xDC, 0x69, 0xD2, 0xE7));
+            canvas.drawCircle(centerX, centerY, radius * 0.12f, fill);
+            canvas.restore();
+            icon.setStrokeWidth(Math.max(2.0f, density * 2.0f));
+            fill.setColor(Color.argb(0xB8, 0x0F, 0x17, 0x2A));
+            label(canvas, "STEER", centerX, centerY + radius * 1.22f);
         }
 
         private void drawJoystick(Canvas canvas, float width, float height,
@@ -337,40 +301,33 @@ public final class MainActivity extends NativeActivity {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            try {
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_MOVE) {
-                    for (int i = 0; i < event.getPointerCount(); i++) {
-                        forwardTouch(action, event, i);
-                    }
-                } else {
-                    forwardTouch(action, event, event.getActionIndex());
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    forwardTouch(action, event, i);
                 }
-            } catch (Throwable ignored) {
-                // Ignore transient UI/JNI failures rather than crashing the Activity.
+            } else {
+                forwardTouch(action, event, event.getActionIndex());
             }
             return true;
         }
 
         private void forwardTouch(int action, MotionEvent event, int index) {
-            try {
-                if (!nativeLibraryLoaded || !nativeAttached) return;
-                float width = Math.max(1.0f, getWidth());
-                float height = Math.max(1.0f, getHeight());
-                nativeTouch(action, event.getX(index) / width, event.getY(index) / height,
-                        event.getPointerId(index));
-            } catch (Throwable ignored) {
-                nativeAttached = false;
-            }
+            float width = Math.max(1.0f, getWidth());
+            float height = Math.max(1.0f, getHeight());
+            nativeTouch(action, event.getX(index) / width, event.getY(index) / height,
+                    event.getPointerId(index));
         }
     }
 
     private static final class HudState {
         final boolean driving;
         final int speedKmh;
+        final int fuelPercent;
+        final float steeringAngleDegrees;
         final String gear;
         final long cashInr;
-        final boolean nearVehicle;
+        final boolean nearCar;
         final boolean nearLift;
         final boolean lightsOn;
         final boolean phoneOpen;
@@ -380,15 +337,18 @@ public final class MainActivity extends NativeActivity {
         final String tertiary;
         final String status;
 
-        HudState(boolean driving, int speedKmh, String gear, long cashInr,
-                 boolean nearVehicle, boolean nearLift, boolean lightsOn,
+        HudState(boolean driving, int speedKmh, int fuelPercent,
+                 float steeringAngleDegrees, String gear, long cashInr,
+                 boolean nearCar, boolean nearLift, boolean lightsOn,
                  boolean phoneOpen, int phonePage, String primary, String secondary,
                  String tertiary, String status) {
             this.driving = driving;
             this.speedKmh = speedKmh;
+            this.fuelPercent = fuelPercent;
+            this.steeringAngleDegrees = steeringAngleDegrees;
             this.gear = gear;
             this.cashInr = cashInr;
-            this.nearVehicle = nearVehicle;
+            this.nearCar = nearCar;
             this.nearLift = nearLift;
             this.lightsOn = lightsOn;
             this.phoneOpen = phoneOpen;
@@ -400,7 +360,7 @@ public final class MainActivity extends NativeActivity {
         }
 
         static HudState empty() {
-            return new HudState(false, 0, "G1", 0, false, false, false,
+            return new HudState(false, 0, 0, 0.0f, "G1", 0, false, false, false,
                     false, 0, "", "", "", "");
         }
 
@@ -409,7 +369,9 @@ public final class MainActivity extends NativeActivity {
             if (!(other instanceof HudState)) return false;
             HudState value = (HudState) other;
             return driving == value.driving && speedKmh == value.speedKmh
-                    && cashInr == value.cashInr && nearVehicle == value.nearVehicle
+                    && fuelPercent == value.fuelPercent
+                    && Float.compare(steeringAngleDegrees, value.steeringAngleDegrees) == 0
+                    && cashInr == value.cashInr && nearCar == value.nearCar
                     && nearLift == value.nearLift && lightsOn == value.lightsOn
                     && phoneOpen == value.phoneOpen && phonePage == value.phonePage
                     && equalsString(gear, value.gear) && equalsString(primary, value.primary)

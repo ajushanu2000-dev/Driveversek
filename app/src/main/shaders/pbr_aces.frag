@@ -66,6 +66,12 @@ vec3 fresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+vec3 safeNormalize(vec3 value, vec3 fallback) {
+    float magnitudeSquared = dot(value, value);
+    if (!(magnitudeSquared > 1.0e-12)) return fallback;
+    return value * inversesqrt(magnitudeSquared);
+}
+
 vec3 acesFilmicToneMap(vec3 x) {
     const float a = 2.51;
     const float b = 0.03;
@@ -76,17 +82,19 @@ vec3 acesFilmicToneMap(vec3 x) {
 }
 
 void main() {
-    vec3 N = normalize(fragWorldNormal);
+    vec3 N = safeNormalize(fragWorldNormal, vec3(0.0, 1.0, 0.0));
     vec3 camPos = vec3(pc.camXZSunMat.x, 4.5, pc.camXZSunMat.y);
-    vec3 V = normalize(camPos - fragWorldPos);
-    vec3 L = normalize(vec3(0.45, 0.80, 0.35));
-    vec3 H = normalize(L + V);
+    vec3 V = safeNormalize(camPos - fragWorldPos, vec3(0.0, 0.0, 1.0));
+    vec3 L = safeNormalize(vec3(0.45, 0.80, 0.35), vec3(0.0, 1.0, 0.0));
+    vec3 H = safeNormalize(L + V, N);
 
     vec3 albedo = pc.albedoRoughness.rgb * texture(baseColorSampler, fragTexCoord).rgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.05, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 1.0);
     float emissive = pc.metallicEmissiveWindTime.y;
     float sunIntensity = pc.camXZSunMat.z;
+    vec3 skyColor = vec3(0.42, 0.62, 0.88) * max(sunIntensity * 0.55, 0.25);
+    vec3 materialEmission = albedo * emissive;
 
     float packed = pc.camXZSunMat.w;
     int matType = int(floor(packed + 0.001));
@@ -95,19 +103,38 @@ void main() {
     float micro = noise3D(fragWorldPos * 14.0);
     float fine = noise3D(fragWorldPos * 42.0);
     if (matType == 0) {
-        albedo *= mix(0.86, 1.12, micro * 0.6 + fine * 0.4);
-        roughness = clamp(roughness + (fine - 0.5) * 0.18, 0.35, 0.95);
-        N = normalize(N + vec3(micro - 0.5, 0.0, fine - 0.5) * 0.08);
+        float asphaltGrain = noise3D(fragWorldPos * 96.0);
+        albedo *= mix(0.90, 1.10, asphaltGrain) * mix(0.97, 1.03, micro);
+        roughness = clamp(min(roughness, 0.24) + (fine - 0.5) * 0.045, 0.12, 0.28);
+        metallic = max(metallic, 0.12);
+        N = safeNormalize(N + vec3(asphaltGrain - 0.5, 0.0, micro - 0.5) * 0.025, N);
     } else if (matType == 1) {
-        vec2 winGrid = fract(vec2(fragWorldPos.x + fragWorldPos.z, fragWorldPos.y) * 0.32);
-        bool isMullion = (winGrid.x < 0.09 || winGrid.y < 0.12);
-        if (!isMullion && abs(N.y) < 0.5) {
-            albedo = mix(albedo, vec3(0.45, 0.64, 0.82), 0.55);
-            roughness = 0.09;
-            metallic = 0.65;
+        vec2 facadePosition;
+        if (abs(N.y) < 0.55) {
+            facadePosition = abs(N.x) > abs(N.z)
+                ? vec2(fragWorldPos.z, fragWorldPos.y)
+                : vec2(fragWorldPos.x, fragWorldPos.y);
         } else {
-            albedo *= 0.72;
-            roughness = 0.55;
+            facadePosition = fragWorldPos.xz;
+        }
+        vec2 windowGrid = facadePosition * vec2(0.32, 0.28);
+        vec2 windowCell = fract(windowGrid);
+        bool isMullion = windowCell.x < 0.045 || windowCell.x > 0.955 ||
+                         windowCell.y < 0.065 || windowCell.y > 0.935;
+        float windowSeed = hash31(vec3(floor(windowGrid), 0.0));
+        float litWindow = step(0.84, windowSeed);
+        if (isMullion) {
+            albedo = mix(albedo, vec3(0.42, 0.48, 0.54), 0.78);
+            roughness = 0.24;
+            metallic = 0.82;
+        } else {
+            float skyFacing = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 skySheen = mix(vec3(0.25, 0.39, 0.56), skyColor, skyFacing);
+            vec3 glazing = mix(vec3(0.28, 0.48, 0.66), skySheen, 0.62);
+            albedo = mix(albedo, glazing, 0.72);
+            roughness = 0.11;
+            metallic = 0.48;
+            materialEmission += vec3(1.0, 0.56, 0.27) * litWindow * 0.28;
         }
     } else if (matType == 2) {
         albedo *= mix(0.96, 1.05, fine);
@@ -115,12 +142,12 @@ void main() {
     } else if (matType == 3) {
         float stripe = step(0.5, fract(fragWorldPos.x * 0.12));
         albedo *= mix(0.90, 1.08, stripe) * mix(0.88, 1.14, fine);
-        N = normalize(N + vec3(fine - 0.5, 0.0, micro - 0.5) * 0.14);
+        N = safeNormalize(N + vec3(fine - 0.5, 0.0, micro - 0.5) * 0.14, N);
     } else if (matType == 4) {
         vec2 block = fract(vec2(fragWorldPos.x + fragWorldPos.z, fragWorldPos.y) * 0.65);
         float mortar = (block.x < 0.05 || block.y < 0.06) ? 0.75 : 1.0;
         albedo *= mortar * mix(0.90, 1.08, micro);
-        N = normalize(N + vec3(micro - 0.5, fine - 0.5, 0.0) * 0.12);
+        N = safeNormalize(N + vec3(micro - 0.5, fine - 0.5, 0.0) * 0.12, N);
     } else if (matType == 5) {
         vec3 vox = floor(fragWorldPos * 2.0);
         albedo *= mix(0.85, 1.15, hash31(vox));
@@ -148,12 +175,11 @@ void main() {
     }
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 skyColor = vec3(0.42, 0.62, 0.88) * max(sunIntensity * 0.55, 0.25);
     vec3 groundColor = vec3(0.22, 0.20, 0.18) * max(sunIntensity * 0.45, 0.20);
     vec3 ambient = mix(groundColor, skyColor, hemi) * albedo * (1.0 - metallic * 0.4);
     vec3 skyRefl = skyColor * fresnelSchlick(NdotV, F0) * (1.0 - roughness) * 0.55;
 
-    vec3 hdrColor = ambient + direct + skyRefl + albedo * emissive;
+    vec3 hdrColor = ambient + direct + skyRefl + materialEmission;
 
     float dist = length(camPos - fragWorldPos);
     float fogFactor = clamp((dist - 180.0) / 950.0, 0.0, 0.65);

@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <exception>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -46,6 +45,8 @@ void VulkanRenderer::shutdown() {
 namespace driveverse {
 
 namespace {
+constexpr uint64_t kMaxMobileGlbBytes = 150ull * 1024ull * 1024ull;
+
 // Unit cube (36 vertices) with outward normals for instanced 3D world & vehicle geometry
 const Vertex3D kUnitCubeVertices[36] = {
     // +Z front
@@ -72,9 +73,44 @@ struct RawGltfPrimitive {
     std::vector<Vertex3D> vertices;
     std::vector<uint32_t> indices;
     int material = -1;
+    std::string nodeName;
+    std::string meshName;
+    Vec3 wheelPivot;
+    bool isWheel = false;
+    bool isFrontWheel = false;
 };
 
 using GltfMatrix = std::array<double, 16>;
+
+bool isWheelName(const std::string& name) {
+    std::string lowerName = name;
+    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    for (const char* token : {"wheel", "tyre", "tire", "rim", "hub"}) {
+        if (lowerName.find(token) != std::string::npos) return true;
+    }
+    return false;
+}
+
+Mat4 rotationXMatrix(float angle) {
+    Mat4 matrix = Mat4::identity();
+    const float cosine = std::cos(angle);
+    const float sine = std::sin(angle);
+    matrix.m[5] = cosine;
+    matrix.m[6] = sine;
+    matrix.m[9] = -sine;
+    matrix.m[10] = cosine;
+    return matrix;
+}
+
+Mat4 rotationAroundWheelPivot(const Vec3& pivot, float spin, float steer) {
+    const Mat4 toPivot = Mat4::translateRotateScale(pivot, 0.0f, {1.0f, 1.0f, 1.0f});
+    const Mat4 steerRotation = Mat4::translateRotateScale({}, steer, {1.0f, 1.0f, 1.0f});
+    const Mat4 spinRotation = rotationXMatrix(spin);
+    const Mat4 fromPivot = Mat4::translateRotateScale(
+        {-pivot.x, -pivot.y, -pivot.z}, 0.0f, {1.0f, 1.0f, 1.0f});
+    return toPivot * steerRotation * spinRotation * fromPivot;
+}
 
 GltfMatrix identityGltfMatrix() {
     return {1.0, 0.0, 0.0, 0.0,
@@ -149,10 +185,13 @@ Vec3 transformGltfNormal(const GltfMatrix& matrix, const Vec3& value) {
     const double c20 = a01 * a12 - a02 * a11;
     const double c21 = a02 * a10 - a00 * a12;
     const double c22 = a00 * a11 - a01 * a10;
+    const double determinant = a00 * c00 + a01 * c01 + a02 * c02;
+    if (std::abs(determinant) < 1.0e-12) return normalize(value);
+    const double orientation = determinant < 0.0 ? -1.0 : 1.0;
     return normalize({
-        static_cast<float>(c00 * value.x + c01 * value.y + c02 * value.z),
-        static_cast<float>(c10 * value.x + c11 * value.y + c12 * value.z),
-        static_cast<float>(c20 * value.x + c21 * value.y + c22 * value.z)
+        static_cast<float>(orientation * (c00 * value.x + c01 * value.y + c02 * value.z)),
+        static_cast<float>(orientation * (c10 * value.x + c11 * value.y + c12 * value.z)),
+        static_cast<float>(orientation * (c20 * value.x + c21 * value.y + c22 * value.z))
     });
 }
 
@@ -284,7 +323,8 @@ bool readGltfIndices(const tinygltf::Model& model, int accessorIndex,
     return true;
 }
 
-bool appendGltfMesh(const tinygltf::Model& model, int meshIndex, const GltfMatrix& transform,
+bool appendGltfMesh(const tinygltf::Model& model, int meshIndex, const std::string& nodeName,
+                    const GltfMatrix& transform,
                     std::vector<RawGltfPrimitive>& primitives, std::string& error) {
     if (meshIndex < 0 || static_cast<size_t>(meshIndex) >= model.meshes.size()) {
         error = "node references an invalid mesh";
@@ -306,6 +346,9 @@ bool appendGltfMesh(const tinygltf::Model& model, int meshIndex, const GltfMatri
 
         RawGltfPrimitive primitive;
         primitive.material = source.material;
+        primitive.nodeName = nodeName;
+        primitive.meshName = mesh.name;
+        primitive.isWheel = isWheelName(nodeName) || isWheelName(mesh.name);
         const size_t vertexCount = positions.size() / 3;
         primitive.vertices.resize(vertexCount);
         for (size_t i = 0; i < vertexCount; ++i) {
@@ -314,6 +357,25 @@ bool appendGltfMesh(const tinygltf::Model& model, int meshIndex, const GltfMatri
             primitive.vertices[i].pos[0] = transformed.x;
             primitive.vertices[i].pos[1] = transformed.y;
             primitive.vertices[i].pos[2] = transformed.z;
+        }
+        if (primitive.isWheel) {
+            Vec3 minimum{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                         std::numeric_limits<float>::max()};
+            Vec3 maximum{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
+                         std::numeric_limits<float>::lowest()};
+            for (const Vertex3D& vertex : primitive.vertices) {
+                minimum.x = std::min(minimum.x, vertex.pos[0]);
+                minimum.y = std::min(minimum.y, vertex.pos[1]);
+                minimum.z = std::min(minimum.z, vertex.pos[2]);
+                maximum.x = std::max(maximum.x, vertex.pos[0]);
+                maximum.y = std::max(maximum.y, vertex.pos[1]);
+                maximum.z = std::max(maximum.z, vertex.pos[2]);
+            }
+            primitive.wheelPivot = {
+                (minimum.x + maximum.x) * 0.5f,
+                (minimum.y + maximum.y) * 0.5f,
+                (minimum.z + maximum.z) * 0.5f
+            };
         }
 
         const auto normalAttribute = source.attributes.find("NORMAL");
@@ -424,7 +486,8 @@ bool collectGltfNode(const tinygltf::Model& model, int nodeIndex, const GltfMatr
     activeNodes[static_cast<size_t>(nodeIndex)] = true;
     const tinygltf::Node& node = model.nodes[static_cast<size_t>(nodeIndex)];
     const GltfMatrix transform = multiplyGltfMatrices(parent, gltfNodeMatrix(node));
-    if (node.mesh >= 0 && !appendGltfMesh(model, node.mesh, transform, primitives, error)) return false;
+    if (node.mesh >= 0 &&
+        !appendGltfMesh(model, node.mesh, node.name, transform, primitives, error)) return false;
     for (int child : node.children) {
         if (!collectGltfNode(model, child, transform, primitives, activeNodes, error)) return false;
     }
@@ -436,7 +499,8 @@ bool collectGltfPrimitives(const tinygltf::Model& model,
                            std::vector<RawGltfPrimitive>& primitives, std::string& error) {
     if (model.scenes.empty()) {
         for (size_t i = 0; i < model.meshes.size(); ++i) {
-            if (!appendGltfMesh(model, static_cast<int>(i), identityGltfMatrix(), primitives, error)) {
+            if (!appendGltfMesh(model, static_cast<int>(i), model.meshes[i].name,
+                                identityGltfMatrix(), primitives, error)) {
                 return false;
             }
         }
@@ -870,7 +934,7 @@ uint32_t VulkanRenderer::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFla
             return i;
         }
     }
-    return std::numeric_limits<uint32_t>::max();
+    return 0;
 }
 
 VkShaderModule VulkanRenderer::loadShaderAsset(AAssetManager* mgr, const char* path) const {
@@ -879,52 +943,20 @@ VkShaderModule VulkanRenderer::loadShaderAsset(AAssetManager* mgr, const char* p
         DV_LOGE("Failed to open shader asset: %s", path);
         return VK_NULL_HANDLE;
     }
-    const off_t assetLength = AAsset_getLength(asset);
-    if (assetLength <= 0 || assetLength % 4 != 0) {
-        AAsset_close(asset);
-        DV_LOGE("Invalid shader asset length: %s", path);
-        return VK_NULL_HANDLE;
-    }
-    const size_t len = static_cast<size_t>(assetLength);
-    std::vector<uint32_t> code;
-    try {
-        code.resize(len / sizeof(uint32_t));
-    } catch (...) {
-        AAsset_close(asset);
-        throw;
-    }
-    size_t bytesRead = 0;
-    while (bytesRead < len) {
-        const int read = AAsset_read(asset, reinterpret_cast<uint8_t*>(code.data()) + bytesRead,
-                                     len - bytesRead);
-        if (read <= 0) {
-            AAsset_close(asset);
-            DV_LOGE("Failed to read shader asset: %s", path);
-            return VK_NULL_HANDLE;
-        }
-        bytesRead += static_cast<size_t>(read);
-    }
+    size_t len = static_cast<size_t>(AAsset_getLength(asset));
+    std::vector<uint32_t> code((len + 3) / 4);
+    AAsset_read(asset, code.data(), len);
     AAsset_close(asset);
 
     VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     ci.codeSize = len;
     ci.pCode = code.data();
     VkShaderModule mod = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(device_, &ci, nullptr, &mod) != VK_SUCCESS) {
-        return VK_NULL_HANDLE;
-    }
+    vkCreateShaderModule(device_, &ci, nullptr, &mod);
     return mod;
 }
 
 bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManager) {
-    try {
-    if (window == nullptr || assetManager == nullptr) return false;
-    if (initialized_ && window_ == window) return true;
-    if (instance_ != VK_NULL_HANDLE || device_ != VK_NULL_HANDLE) shutdown();
-    const auto fail = [this]() {
-        shutdown();
-        return false;
-    };
     assetManager_ = assetManager;
     VkApplicationInfo appInfo{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     appInfo.pApplicationName = "DriveVerse 3D";
@@ -938,38 +970,31 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     instCI.pApplicationInfo = &appInfo;
     instCI.enabledExtensionCount = 2;
     instCI.ppEnabledExtensionNames = instExts;
-    if (vkCreateInstance(&instCI, nullptr, &instance_) != VK_SUCCESS) return fail();
+    if (vkCreateInstance(&instCI, nullptr, &instance_) != VK_SUCCESS) return false;
 
     VkAndroidSurfaceCreateInfoKHR surfCI{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
     surfCI.window = window;
-    if (vkCreateAndroidSurfaceKHR(instance_, &surfCI, nullptr, &surface_) != VK_SUCCESS) return fail();
-    window_ = window;
+    if (vkCreateAndroidSurfaceKHR(instance_, &surfCI, nullptr, &surface_) != VK_SUCCESS) return false;
 
     uint32_t gpuCount = 0;
-    if (vkEnumeratePhysicalDevices(instance_, &gpuCount, nullptr) != VK_SUCCESS ||
-        gpuCount == 0) return fail();
+    vkEnumeratePhysicalDevices(instance_, &gpuCount, nullptr);
+    if (gpuCount == 0) return false;
     std::vector<VkPhysicalDevice> gpus(gpuCount);
-    if (vkEnumeratePhysicalDevices(instance_, &gpuCount, gpus.data()) != VK_SUCCESS) return fail();
+    vkEnumeratePhysicalDevices(instance_, &gpuCount, gpus.data());
     physicalDevice_ = gpus[0];
 
     uint32_t qCount = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice_, &qCount, nullptr);
-    if (qCount == 0) return fail();
     std::vector<VkQueueFamilyProperties> qProps(qCount);
     vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice_, &qCount, qProps.data());
-    bool foundPresentQueue = false;
     for (uint32_t i = 0; i < qCount; ++i) {
         VkBool32 present = VK_FALSE;
-        if (vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice_, i, surface_, &present) != VK_SUCCESS) {
-            continue;
-        }
+        vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice_, i, surface_, &present);
         if ((qProps[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
             graphicsQueueFamily_ = i;
-            foundPresentQueue = true;
             break;
         }
     }
-    if (!foundPresentQueue) return fail();
 
     float priority = 1.0f;
     VkDeviceQueueCreateInfo qCI{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -983,94 +1008,37 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     devCI.pQueueCreateInfos = &qCI;
     devCI.enabledExtensionCount = 1;
     devCI.ppEnabledExtensionNames = devExts;
-    if (vkCreateDevice(physicalDevice_, &devCI, nullptr, &device_) != VK_SUCCESS) return fail();
+    if (vkCreateDevice(physicalDevice_, &devCI, nullptr, &device_) != VK_SUCCESS) return false;
     vkGetDeviceQueue(device_, graphicsQueueFamily_, 0, &graphicsQueue_);
 
     VkSurfaceCapabilitiesKHR caps{};
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice_, surface_, &caps) != VK_SUCCESS ||
-        (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) return fail();
-
-    uint32_t formatCount = 0;
-    if (vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice_, surface_, &formatCount, nullptr) != VK_SUCCESS ||
-        formatCount == 0) return fail();
-    std::vector<VkSurfaceFormatKHR> surfaceFormats(formatCount);
-    if (vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice_, surface_, &formatCount,
-                                             surfaceFormats.data()) != VK_SUCCESS) return fail();
-    VkSurfaceFormatKHR selectedFormat = surfaceFormats[0];
-    for (const VkSurfaceFormatKHR& format : surfaceFormats) {
-        if (format.format == VK_FORMAT_R8G8B8A8_UNORM ||
-            format.format == VK_FORMAT_B8G8R8A8_UNORM) {
-            selectedFormat = format;
-            break;
-        }
-    }
-    if (selectedFormat.format == VK_FORMAT_UNDEFINED) {
-        selectedFormat.format = VK_FORMAT_R8G8B8A8_UNORM;
-    }
-    swapchainFormat_ = selectedFormat.format;
-
-    const VkFormat depthCandidates[] = {
-        VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM
-    };
-    bool foundDepthFormat = false;
-    for (VkFormat candidate : depthCandidates) {
-        VkFormatProperties properties{};
-        vkGetPhysicalDeviceFormatProperties(physicalDevice_, candidate, &properties);
-        if ((properties.optimalTilingFeatures &
-             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
-            depthFormat_ = candidate;
-            foundDepthFormat = true;
-            break;
-        }
-    }
-    if (!foundDepthFormat) return fail();
-
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice_, surface_, &caps);
     if (caps.currentExtent.width != 0xFFFFFFFFu) {
         swapchainExtent_ = caps.currentExtent;
     } else {
-        const uint32_t width = static_cast<uint32_t>(std::max(1, ANativeWindow_getWidth(window)));
-        const uint32_t height = static_cast<uint32_t>(std::max(1, ANativeWindow_getHeight(window)));
-        swapchainExtent_.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
-        swapchainExtent_.height = std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height);
+        swapchainExtent_ = {1280, 720};
     }
-    if (swapchainExtent_.width == 0 || swapchainExtent_.height == 0) return fail();
 
     VkSwapchainCreateInfoKHR scCI{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     scCI.surface = surface_;
     scCI.minImageCount = std::max(caps.minImageCount, 2u);
-    if (caps.maxImageCount > 0) scCI.minImageCount = std::min(scCI.minImageCount, caps.maxImageCount);
     scCI.imageFormat = swapchainFormat_;
-    scCI.imageColorSpace = selectedFormat.colorSpace;
+    scCI.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     scCI.imageExtent = swapchainExtent_;
     scCI.imageArrayLayers = 1;
     scCI.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     scCI.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
                             ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
                             : caps.currentTransform;
-    const VkCompositeAlphaFlagBitsKHR alphaModes[] = {
-        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
-        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
-    };
-    bool foundCompositeAlpha = false;
-    for (VkCompositeAlphaFlagBitsKHR alphaMode : alphaModes) {
-        if ((caps.supportedCompositeAlpha & alphaMode) != 0) {
-            scCI.compositeAlpha = alphaMode;
-            foundCompositeAlpha = true;
-            break;
-        }
-    }
-    if (!foundCompositeAlpha) return fail();
+    scCI.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     scCI.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     scCI.clipped = VK_TRUE;
-    if (vkCreateSwapchainKHR(device_, &scCI, nullptr, &swapchain_) != VK_SUCCESS) return fail();
+    if (vkCreateSwapchainKHR(device_, &scCI, nullptr, &swapchain_) != VK_SUCCESS) return false;
 
     uint32_t imgCount = 0;
-    if (vkGetSwapchainImagesKHR(device_, swapchain_, &imgCount, nullptr) != VK_SUCCESS ||
-        imgCount == 0) return fail();
+    vkGetSwapchainImagesKHR(device_, swapchain_, &imgCount, nullptr);
     swapchainImages_.resize(imgCount);
-    if (vkGetSwapchainImagesKHR(device_, swapchain_, &imgCount, swapchainImages_.data()) != VK_SUCCESS) {
-        return fail();
-    }
+    vkGetSwapchainImagesKHR(device_, swapchain_, &imgCount, swapchainImages_.data());
     swapchainImageViews_.resize(imgCount);
     for (uint32_t i = 0; i < imgCount; ++i) {
         VkImageViewCreateInfo iv{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -1078,12 +1046,10 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
         iv.viewType = VK_IMAGE_VIEW_TYPE_2D;
         iv.format = swapchainFormat_;
         iv.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (vkCreateImageView(device_, &iv, nullptr, &swapchainImageViews_[i]) != VK_SUCCESS) {
-            return fail();
-        }
+        vkCreateImageView(device_, &iv, nullptr, &swapchainImageViews_[i]);
     }
 
-    if (!createDepthResources()) return fail();
+    if (!createDepthResources()) return false;
 
     // Render pass with Color + D32_SFLOAT Depth attachment
     VkAttachmentDescription attachments[2]{};
@@ -1093,7 +1059,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
-    attachments[1].format = depthFormat_;
+    attachments[1].format = VK_FORMAT_D32_SFLOAT;
     attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -1121,7 +1087,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     rpCI.pSubpasses = &subpass;
     rpCI.dependencyCount = 1;
     rpCI.pDependencies = &dep;
-    if (vkCreateRenderPass(device_, &rpCI, nullptr, &renderPass_) != VK_SUCCESS) return fail();
+    if (vkCreateRenderPass(device_, &rpCI, nullptr, &renderPass_) != VK_SUCCESS) return false;
 
     framebuffers_.resize(imgCount);
     for (uint32_t i = 0; i < imgCount; ++i) {
@@ -1133,50 +1099,39 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
         fb.width = swapchainExtent_.width;
         fb.height = swapchainExtent_.height;
         fb.layers = 1;
-        if (vkCreateFramebuffer(device_, &fb, nullptr, &framebuffers_[i]) != VK_SUCCESS) {
-            return fail();
-        }
+        vkCreateFramebuffer(device_, &fb, nullptr, &framebuffers_[i]);
     }
 
-    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager)) return fail();
+    if (!createCubeVertexBuffer() || !createGraphicsPipeline(assetManager)) return false;
 
     VkCommandPoolCreateInfo cpCI{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     cpCI.queueFamilyIndex = graphicsQueueFamily_;
     cpCI.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    if (vkCreateCommandPool(device_, &cpCI, nullptr, &commandPool_) != VK_SUCCESS) return fail();
-    if (!createTextureResources()) return fail();
+    if (vkCreateCommandPool(device_, &cpCI, nullptr, &commandPool_) != VK_SUCCESS) return false;
+    if (!createTextureResources()) return false;
 
     commandBuffers_.resize(imgCount);
     VkCommandBufferAllocateInfo cbAI{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     cbAI.commandPool = commandPool_;
     cbAI.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cbAI.commandBufferCount = imgCount;
-    if (vkAllocateCommandBuffers(device_, &cbAI, commandBuffers_.data()) != VK_SUCCESS) return fail();
+    vkAllocateCommandBuffers(device_, &cbAI, commandBuffers_.data());
 
     VkSemaphoreCreateInfo semCI{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    if (vkCreateSemaphore(device_, &semCI, nullptr, &imageAvailableSem_) != VK_SUCCESS ||
-        vkCreateSemaphore(device_, &semCI, nullptr, &renderFinishedSem_) != VK_SUCCESS) return fail();
+    vkCreateSemaphore(device_, &semCI, nullptr, &imageAvailableSem_);
+    vkCreateSemaphore(device_, &semCI, nullptr, &renderFinishedSem_);
     VkFenceCreateInfo fenceCI{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     fenceCI.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    if (vkCreateFence(device_, &fenceCI, nullptr, &inFlightFence_) != VK_SUCCESS) return fail();
+    vkCreateFence(device_, &fenceCI, nullptr, &inFlightFence_);
 
     initialized_ = true;
     return true;
-    } catch (const std::exception& error) {
-        DV_LOGE("Vulkan initialization exception: %s", error.what());
-        shutdown();
-        return false;
-    } catch (...) {
-        DV_LOGE("Unknown Vulkan initialization exception");
-        shutdown();
-        return false;
-    }
 }
 
 bool VulkanRenderer::createDepthResources() {
     VkImageCreateInfo imgCI{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     imgCI.imageType = VK_IMAGE_TYPE_2D;
-    imgCI.format = depthFormat_;
+    imgCI.format = VK_FORMAT_D32_SFLOAT;
     imgCI.extent = {swapchainExtent_.width, swapchainExtent_.height, 1};
     imgCI.mipLevels = 1;
     imgCI.arrayLayers = 1;
@@ -1190,14 +1145,13 @@ bool VulkanRenderer::createDepthResources() {
     VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     alloc.allocationSize = req.size;
     alloc.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (alloc.memoryTypeIndex == std::numeric_limits<uint32_t>::max()) return false;
-    if (vkAllocateMemory(device_, &alloc, nullptr, &depthMemory_) != VK_SUCCESS) return false;
-    if (vkBindImageMemory(device_, depthImage_, depthMemory_, 0) != VK_SUCCESS) return false;
+    vkAllocateMemory(device_, &alloc, nullptr, &depthMemory_);
+    vkBindImageMemory(device_, depthImage_, depthMemory_, 0);
 
     VkImageViewCreateInfo iv{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     iv.image = depthImage_;
     iv.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    iv.format = depthFormat_;
+    iv.format = VK_FORMAT_D32_SFLOAT;
     iv.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     return vkCreateImageView(device_, &iv, nullptr, &depthImageView_) == VK_SUCCESS;
 }
@@ -1218,14 +1172,11 @@ bool VulkanRenderer::createCubeVertexBuffer() {
     alloc.memoryTypeIndex = findMemoryType(
         req.memoryTypeBits,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (alloc.memoryTypeIndex == std::numeric_limits<uint32_t>::max() ||
-        vkAllocateMemory(device_, &alloc, nullptr, &cubeVertexMemory_) != VK_SUCCESS ||
-        vkBindBufferMemory(device_, cubeVertexBuffer_, cubeVertexMemory_, 0) != VK_SUCCESS) {
-        return false;
-    }
+    vkAllocateMemory(device_, &alloc, nullptr, &cubeVertexMemory_);
+    vkBindBufferMemory(device_, cubeVertexBuffer_, cubeVertexMemory_, 0);
 
     void* dst = nullptr;
-    if (vkMapMemory(device_, cubeVertexMemory_, 0, size, 0, &dst) != VK_SUCCESS) return false;
+    vkMapMemory(device_, cubeVertexMemory_, 0, size, 0, &dst);
     std::memcpy(dst, kUnitCubeVertices, static_cast<size_t>(size));
     vkUnmapMemory(device_, cubeVertexMemory_);
     return true;
@@ -1244,7 +1195,6 @@ bool VulkanRenderer::createHudVertexBuffer() {
     alloc.allocationSize = req.size;
     alloc.memoryTypeIndex = findMemoryType(req.memoryTypeBits,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (alloc.memoryTypeIndex == std::numeric_limits<uint32_t>::max()) return false;
     if (vkAllocateMemory(device_, &alloc, nullptr, &hudVertexMemory_) != VK_SUCCESS) return false;
     if (vkBindBufferMemory(device_, hudVertexBuffer_, hudVertexMemory_, 0) != VK_SUCCESS) return false;
     return true;
@@ -1310,7 +1260,7 @@ bool VulkanRenderer::createGraphicsPipeline(AAssetManager* mgr) {
 
     VkPipelineRasterizationStateCreateInfo rast{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rast.polygonMode = VK_POLYGON_MODE_FILL;
-    rast.cullMode = VK_CULL_MODE_BACK_BIT;
+    rast.cullMode = VK_CULL_MODE_NONE;
     rast.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rast.lineWidth = 1.0f;
 
@@ -1387,11 +1337,6 @@ bool VulkanRenderer::createHostBuffer(const void* data, VkDeviceSize size, VkBuf
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (allocation.memoryTypeIndex == std::numeric_limits<uint32_t>::max()) {
-        vkDestroyBuffer(device_, buffer, nullptr);
-        buffer = VK_NULL_HANDLE;
-        return false;
-    }
     if (vkAllocateMemory(device_, &allocation, nullptr, &memory) != VK_SUCCESS) {
         vkDestroyBuffer(device_, buffer, nullptr);
         buffer = VK_NULL_HANDLE;
@@ -1477,13 +1422,6 @@ bool VulkanRenderer::createTexture(const std::vector<uint8_t>& rgba, uint32_t wi
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (allocation.memoryTypeIndex == std::numeric_limits<uint32_t>::max()) {
-        vkDestroyBuffer(device_, stagingBuffer, nullptr);
-        vkFreeMemory(device_, stagingMemory, nullptr);
-        vkDestroyImage(device_, texture.image, nullptr);
-        texture.image = VK_NULL_HANDLE;
-        return false;
-    }
     if (vkAllocateMemory(device_, &allocation, nullptr, &texture.memory) != VK_SUCCESS) {
         vkDestroyBuffer(device_, stagingBuffer, nullptr);
         vkFreeMemory(device_, stagingMemory, nullptr);
@@ -1625,11 +1563,6 @@ bool VulkanRenderer::createTextureResources() {
 }
 
 void VulkanRenderer::destroyGltfModel(GltfModelResource& model) {
-    if (device_ == VK_NULL_HANDLE) {
-        model.primitives.clear();
-        model.textures.clear();
-        return;
-    }
     for (GltfPrimitiveResource& primitive : model.primitives) {
         if (primitive.vertexBuffer != VK_NULL_HANDLE) {
             vkDestroyBuffer(device_, primitive.vertexBuffer, nullptr);
@@ -1641,8 +1574,7 @@ void VulkanRenderer::destroyGltfModel(GltfModelResource& model) {
         }
     }
     for (GltfTextureResource& texture : model.textures) {
-        if (texture.descriptorSet != VK_NULL_HANDLE &&
-            textureDescriptorPool_ != VK_NULL_HANDLE) {
+        if (texture.descriptorSet != VK_NULL_HANDLE) {
             vkFreeDescriptorSets(device_, textureDescriptorPool_, 1, &texture.descriptorSet);
         }
         if (texture.view != VK_NULL_HANDLE) vkDestroyImageView(device_, texture.view, nullptr);
@@ -1655,10 +1587,7 @@ void VulkanRenderer::destroyGltfModel(GltfModelResource& model) {
 
 bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dimensions,
                                    GltfModelResource& model) {
-    constexpr uint64_t kMaxMobileGlbBytes = 40ull * 1024ull * 1024ull;
-    AAsset* asset = nullptr;
-    try {
-    asset = AAssetManager_open(assetManager_, assetFile.c_str(), AASSET_MODE_BUFFER);
+    AAsset* asset = AAssetManager_open(assetManager_, assetFile.c_str(), AASSET_MODE_BUFFER);
     if (!asset) {
         DV_LOGE("GLB asset disappeared while loading: %s", assetFile.c_str());
         return false;
@@ -1666,9 +1595,8 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
     const off_t assetLength = AAsset_getLength(asset);
     if (assetLength <= 0 || static_cast<uint64_t>(assetLength) > kMaxMobileGlbBytes ||
         static_cast<uint64_t>(assetLength) > std::numeric_limits<unsigned int>::max()) {
-        DV_LOGE("GLB asset is empty or exceeds the 40 MiB mobile limit: %s", assetFile.c_str());
+        DV_LOGE("GLB asset size is invalid or exceeds 150 MiB: %s", assetFile.c_str());
         AAsset_close(asset);
-        asset = nullptr;
         return false;
     }
     std::vector<unsigned char> bytes(static_cast<size_t>(assetLength));
@@ -1678,13 +1606,11 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         if (read <= 0) {
             DV_LOGE("Failed to read GLB asset: %s", assetFile.c_str());
             AAsset_close(asset);
-            asset = nullptr;
             return false;
         }
         bytesRead += static_cast<size_t>(read);
     }
     AAsset_close(asset);
-    asset = nullptr;
 
     tinygltf::TinyGLTF loader;
     tinygltf::Model gltf;
@@ -1696,7 +1622,6 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
                 error.empty() ? warning.c_str() : error.c_str());
         return false;
     }
-    std::vector<unsigned char>().swap(bytes);
     if (!warning.empty()) DV_LOGE("GLB warning %s: %s", assetFile.c_str(), warning.c_str());
 
     std::vector<RawGltfPrimitive> rawPrimitives;
@@ -1704,9 +1629,6 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         DV_LOGE("No supported triangle meshes in %s: %s", assetFile.c_str(),
                 error.empty() ? "model has no triangle primitives" : error.c_str());
         return false;
-    }
-    for (tinygltf::Buffer& buffer : gltf.buffers) {
-        std::vector<unsigned char>().swap(buffer.data);
     }
 
     Vec3 minimum{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
@@ -1733,11 +1655,9 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         std::max(dimensions.y, 1.0e-3f),
         std::max(dimensions.z, 1.0e-3f)
     };
+    model.targetDimensions = targetDimensions;
     std::unordered_map<int, size_t> textureByImage;
-    textureByImage.reserve(gltf.images.size());
-    model.textures.reserve(gltf.images.size());
-    model.primitives.reserve(rawPrimitives.size());
-    constexpr uint32_t kMaxTextureDimension = 1024;
+    constexpr uint32_t kMaxTextureDimension = 4096;
     auto addTextureForImage = [&](int imageIndex) -> VkDescriptorSet {
         const auto found = textureByImage.find(imageIndex);
         if (found != textureByImage.end()) return model.textures[found->second].descriptorSet;
@@ -1781,7 +1701,6 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         }
         GltfTextureResource texture;
         if (!createTexture(rgba, outputWidth, outputHeight, texture)) return VK_NULL_HANDLE;
-        std::vector<unsigned char>().swap(gltf.images[static_cast<size_t>(imageIndex)].image);
         const size_t textureIndex = model.textures.size();
         model.textures.push_back(texture);
         textureByImage.emplace(imageIndex, textureIndex);
@@ -1789,13 +1708,21 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
     };
 
     for (RawGltfPrimitive& raw : rawPrimitives) {
+        if (raw.isWheel) {
+            raw.wheelPivot = {
+                ((raw.wheelPivot.x - minimum.x) / extent.x - 0.5f) * targetDimensions.x,
+                ((raw.wheelPivot.y - minimum.y) / extent.y - 0.5f) * targetDimensions.y,
+                ((raw.wheelPivot.z - minimum.z) / extent.z - 0.5f) * targetDimensions.z
+            };
+            raw.isFrontWheel = raw.wheelPivot.z > 0.0f;
+        }
         for (Vertex3D& vertex : raw.vertices) {
             const float x = vertex.pos[0];
             const float y = vertex.pos[1];
             const float z = vertex.pos[2];
-            vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x * 0.5f;
-            vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y * 0.5f;
-            vertex.pos[2] = ((z - minimum.z) / extent.z - 0.5f) * targetDimensions.z * 0.5f;
+            vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x;
+            vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y;
+            vertex.pos[2] = ((z - minimum.z) / extent.z - 0.5f) * targetDimensions.z;
             Vec3 normal{vertex.normal[0] * extent.x / targetDimensions.x,
                         vertex.normal[1] * extent.y / targetDimensions.y,
                         vertex.normal[2] * extent.z / targetDimensions.z};
@@ -1818,6 +1745,11 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             return false;
         }
         primitive.indexCount = static_cast<uint32_t>(raw.indices.size());
+        primitive.nodeName = std::move(raw.nodeName);
+        primitive.meshName = std::move(raw.meshName);
+        primitive.wheelPivot = raw.wheelPivot;
+        primitive.isWheel = raw.isWheel;
+        primitive.isFrontWheel = raw.isFrontWheel;
 
         int imageIndex = -1;
         if (raw.material >= 0 && static_cast<size_t>(raw.material) < gltf.materials.size()) {
@@ -1845,28 +1777,13 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         model.primitives.push_back(primitive);
     }
     return true;
-    } catch (const std::exception& error) {
-        if (asset != nullptr) AAsset_close(asset);
-        destroyGltfModel(model);
-        DV_LOGE("GLB load exception for %s: %s", assetFile.c_str(), error.what());
-        return false;
-    } catch (...) {
-        if (asset != nullptr) AAsset_close(asset);
-        destroyGltfModel(model);
-        DV_LOGE("Unknown GLB load exception for %s", assetFile.c_str());
-        return false;
-    }
 }
 
 void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                  const MobilePhoneUiState& phoneUi) {
     if (!initialized_) return;
 
-    try {
-    if (vkWaitForFences(device_, 1, &inFlightFence_, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
-        shutdown();
-        return;
-    }
+    vkWaitForFences(device_, 1, &inFlightFence_, VK_TRUE, UINT64_MAX);
     ++frameNumber_;
     if (frameNumber_ % 60u == 0u) {
         for (auto model = gltfModels_.begin(); model != gltfModels_.end();) {
@@ -1878,29 +1795,17 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             }
         }
     }
+    vkResetFences(device_, 1, &inFlightFence_);
+
     uint32_t imgIdx = 0;
-    const VkResult acquireResult = vkAcquireNextImageKHR(
-        device_, swapchain_, UINT64_MAX, imageAvailableSem_, VK_NULL_HANDLE, &imgIdx);
-    if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR) return;
-    if (acquireResult != VK_SUCCESS && acquireResult != VK_SUBOPTIMAL_KHR) {
-        shutdown();
-        return;
-    }
-    if (imgIdx >= commandBuffers_.size() || imgIdx >= framebuffers_.size()) {
-        shutdown();
+    if (vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, imageAvailableSem_, VK_NULL_HANDLE, &imgIdx) != VK_SUCCESS) {
         return;
     }
 
     VkCommandBuffer cmd = commandBuffers_[imgIdx];
-    if (vkResetCommandBuffer(cmd, 0) != VK_SUCCESS) {
-        shutdown();
-        return;
-    }
+    vkResetCommandBuffer(cmd, 0);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    if (vkBeginCommandBuffer(cmd, &bi) != VK_SUCCESS) {
-        shutdown();
-        return;
-    }
+    vkBeginCommandBuffer(cmd, &bi);
 
     float dayFactor = clampf(std::sin((game.timeOfDayHours() - 6.0f) * (3.14159f / 12.0f)), 0.05f, 1.0f);
     VkClearValue clears[2]{};
@@ -1936,11 +1841,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     }
 
     game.buildRenderInstances(frameInstances_);
-    static const char* const mainCharacterCandidates[] = {
-        "citizen_npc_pack/freya.glb", "freya.glb",
-        "citizen_npc_pack/girl.glb", "girl.glb",
-        "citizen_npc_pack/female.glb", "female.glb"
-    };
+    static const char* const mainCharacterCandidates[] = {"football_player.glb"};
     for (RenderBoxInstance& box : frameInstances_) {
         if (!box.mainCharacter) continue;
         for (const char* candidate : mainCharacterCandidates) {
@@ -1961,6 +1862,13 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         if (asset) AAsset_close(asset);
     }
 
+    auto canonicalVehicleDimensions = [&](const std::string& assetFile) {
+        for (const VehicleSpec& spec : game.vehicleCatalog()) {
+            if (spec.assetFile == assetFile) return spec.dimensions;
+        }
+        return Vec3{1.0f, 1.0f, 1.0f};
+    };
+
     std::vector<std::pair<const VehicleInstance*, GltfModelResource*>> visibleModels;
     for (const VehicleInstance& vehicle : game.vehicles()) {
         const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
@@ -1973,7 +1881,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         auto model = gltfModels_.find(spec.assetFile);
         if (model == gltfModels_.end()) {
             GltfModelResource loaded;
-            if (!loadGltfModel(spec.assetFile, spec.dimensions, loaded)) {
+            if (!loadGltfModel(spec.assetFile,
+                               canonicalVehicleDimensions(spec.assetFile), loaded)) {
                 failedGlbAssets_.insert(spec.assetFile);
                 continue;
             }
@@ -1985,6 +1894,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     }
 
     for (const auto& box : frameInstances_) {
+        if (box.vehicleProxy) continue;
         if (!box.assetFile.empty()) {
             const auto available = glbAssetAvailable_.find(box.assetFile);
             const bool glbLoaded = available != glbAssetAvailable_.end() && available->second &&
@@ -2047,8 +1957,13 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
 
     for (const VisibleAssetInstance& visible : visibleAssetInstances) {
         const RenderBoxInstance& box = *visible.box;
+        const Vec3 modelScale{
+            box.scale.x / visible.model->targetDimensions.x,
+            box.scale.y / visible.model->targetDimensions.y,
+            box.scale.z / visible.model->targetDimensions.z
+        };
         const Mat4 modelTransform = Mat4::translateRotateScale(box.position, box.yawRad,
-                                                                {1.0f, 1.0f, 1.0f});
+                                                                modelScale);
         for (const GltfPrimitiveResource& primitive : visible.model->primitives) {
             VkDeviceSize modelOffset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
@@ -2056,7 +1971,11 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                                     0, 1, &primitive.textureSet, 0, nullptr);
             PushConstants3D pc{};
-            pc.mvp = vp * modelTransform;
+            const Mat4 primitiveTransform = primitive.isWheel
+                ? modelTransform * rotationAroundWheelPivot(
+                    primitive.wheelPivot, 0.0f, 0.0f)
+                : modelTransform;
+            pc.mvp = vp * primitiveTransform;
             pc.worldPosYaw[0] = box.position.x;
             pc.worldPosYaw[1] = box.position.y;
             pc.worldPosYaw[2] = box.position.z;
@@ -2083,8 +2002,13 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const VehicleInstance& vehicle = *visible.first;
         const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
+        const Vec3 modelScale{
+            spec.dimensions.x / visible.second->targetDimensions.x,
+            spec.dimensions.y / visible.second->targetDimensions.y,
+            spec.dimensions.z / visible.second->targetDimensions.z
+        };
         const Mat4 modelTransform = Mat4::translateRotateScale(modelCenter, vehicle.yawRad,
-                                                                {1.0f, 1.0f, 1.0f});
+                                                                modelScale);
         for (const GltfPrimitiveResource& primitive : visible.second->primitives) {
             VkDeviceSize modelOffset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
@@ -2093,7 +2017,12 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                     0, 1, &primitive.textureSet, 0, nullptr);
 
             PushConstants3D pc{};
-            pc.mvp = vp * modelTransform;
+            const float wheelSteer = primitive.isFrontWheel ? vehicle.steerAngleRad : 0.0f;
+            const Mat4 primitiveTransform = primitive.isWheel
+                ? modelTransform * rotationAroundWheelPivot(
+                    primitive.wheelPivot, vehicle.wheelSpinRad, wheelSteer)
+                : modelTransform;
+            pc.mvp = vp * primitiveTransform;
             pc.worldPosYaw[0] = modelCenter.x;
             pc.worldPosYaw[1] = modelCenter.y;
             pc.worldPosYaw[2] = modelCenter.z;
@@ -2117,11 +2046,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     }
 
     vkCmdEndRenderPass(cmd);
-    if (vkEndCommandBuffer(cmd) != VK_SUCCESS ||
-        vkResetFences(device_, 1, &inFlightFence_) != VK_SUCCESS) {
-        shutdown();
-        return;
-    }
+    vkEndCommandBuffer(cmd);
 
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -2132,10 +2057,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     sub.pCommandBuffers = &cmd;
     sub.signalSemaphoreCount = 1;
     sub.pSignalSemaphores = &renderFinishedSem_;
-    if (vkQueueSubmit(graphicsQueue_, 1, &sub, inFlightFence_) != VK_SUCCESS) {
-        shutdown();
-        return;
-    }
+    vkQueueSubmit(graphicsQueue_, 1, &sub, inFlightFence_);
 
     VkPresentInfoKHR pres{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pres.waitSemaphoreCount = 1;
@@ -2143,102 +2065,47 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     pres.swapchainCount = 1;
     pres.pSwapchains = &swapchain_;
     pres.pImageIndices = &imgIdx;
-    const VkResult presentResult = vkQueuePresentKHR(graphicsQueue_, &pres);
-    if (presentResult != VK_SUCCESS && presentResult != VK_SUBOPTIMAL_KHR &&
-        presentResult != VK_ERROR_OUT_OF_DATE_KHR) {
-        shutdown();
-    }
-    } catch (const std::exception& error) {
-        DV_LOGE("Vulkan frame exception: %s", error.what());
-        shutdown();
-    } catch (...) {
-        DV_LOGE("Unknown Vulkan frame exception");
-        shutdown();
-    }
+    vkQueuePresentKHR(graphicsQueue_, &pres);
 }
 
 void VulkanRenderer::shutdown() {
-    if (device_ != VK_NULL_HANDLE) vkDeviceWaitIdle(device_);
-    if (device_ != VK_NULL_HANDLE) {
-        for (auto& model : gltfModels_) destroyGltfModel(model.second);
-    }
+    if (!initialized_) return;
+    vkDeviceWaitIdle(device_);
+    for (auto& model : gltfModels_) destroyGltfModel(model.second);
     gltfModels_.clear();
-    if (device_ != VK_NULL_HANDLE) {
-        if (inFlightFence_ != VK_NULL_HANDLE) vkDestroyFence(device_, inFlightFence_, nullptr);
-        if (renderFinishedSem_ != VK_NULL_HANDLE) vkDestroySemaphore(device_, renderFinishedSem_, nullptr);
-        if (imageAvailableSem_ != VK_NULL_HANDLE) vkDestroySemaphore(device_, imageAvailableSem_, nullptr);
-        if (commandPool_ != VK_NULL_HANDLE) vkDestroyCommandPool(device_, commandPool_, nullptr);
-        if (cubeVertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, cubeVertexBuffer_, nullptr);
-        if (cubeVertexMemory_ != VK_NULL_HANDLE) vkFreeMemory(device_, cubeVertexMemory_, nullptr);
-        if (hudVertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, hudVertexBuffer_, nullptr);
-        if (hudVertexMemory_ != VK_NULL_HANDLE) vkFreeMemory(device_, hudVertexMemory_, nullptr);
-        if (graphicsPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
-        if (hudPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, hudPipeline_, nullptr);
-        if (pipelineLayout_ != VK_NULL_HANDLE) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
-        if (textureDescriptorPool_ != VK_NULL_HANDLE) {
-            vkDestroyDescriptorPool(device_, textureDescriptorPool_, nullptr);
-        }
-        if (textureSampler_ != VK_NULL_HANDLE) vkDestroySampler(device_, textureSampler_, nullptr);
-        if (fallbackTexture_.view != VK_NULL_HANDLE) {
-            vkDestroyImageView(device_, fallbackTexture_.view, nullptr);
-        }
-        if (fallbackTexture_.image != VK_NULL_HANDLE) {
-            vkDestroyImage(device_, fallbackTexture_.image, nullptr);
-        }
-        if (fallbackTexture_.memory != VK_NULL_HANDLE) {
-            vkFreeMemory(device_, fallbackTexture_.memory, nullptr);
-        }
-        if (textureSetLayout_ != VK_NULL_HANDLE) {
-            vkDestroyDescriptorSetLayout(device_, textureSetLayout_, nullptr);
-        }
-        for (VkFramebuffer framebuffer : framebuffers_) {
-            if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
-        }
-        if (renderPass_ != VK_NULL_HANDLE) vkDestroyRenderPass(device_, renderPass_, nullptr);
-        if (depthImageView_ != VK_NULL_HANDLE) vkDestroyImageView(device_, depthImageView_, nullptr);
-        if (depthImage_ != VK_NULL_HANDLE) vkDestroyImage(device_, depthImage_, nullptr);
-        if (depthMemory_ != VK_NULL_HANDLE) vkFreeMemory(device_, depthMemory_, nullptr);
-        for (VkImageView imageView : swapchainImageViews_) {
-            if (imageView != VK_NULL_HANDLE) vkDestroyImageView(device_, imageView, nullptr);
-        }
-        if (swapchain_ != VK_NULL_HANDLE) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-        vkDestroyDevice(device_, nullptr);
+    vkDestroyFence(device_, inFlightFence_, nullptr);
+    vkDestroySemaphore(device_, renderFinishedSem_, nullptr);
+    vkDestroySemaphore(device_, imageAvailableSem_, nullptr);
+    vkDestroyCommandPool(device_, commandPool_, nullptr);
+    vkDestroyBuffer(device_, cubeVertexBuffer_, nullptr);
+    vkFreeMemory(device_, cubeVertexMemory_, nullptr);
+    vkDestroyBuffer(device_, hudVertexBuffer_, nullptr);
+    vkFreeMemory(device_, hudVertexMemory_, nullptr);
+    vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
+    vkDestroyPipeline(device_, hudPipeline_, nullptr);
+    vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
+    vkDestroyDescriptorPool(device_, textureDescriptorPool_, nullptr);
+    vkDestroySampler(device_, textureSampler_, nullptr);
+    if (fallbackTexture_.view != VK_NULL_HANDLE) {
+        vkDestroyImageView(device_, fallbackTexture_.view, nullptr);
     }
-    if (instance_ != VK_NULL_HANDLE) {
-        if (surface_ != VK_NULL_HANDLE) vkDestroySurfaceKHR(instance_, surface_, nullptr);
-        vkDestroyInstance(instance_, nullptr);
+    if (fallbackTexture_.image != VK_NULL_HANDLE) {
+        vkDestroyImage(device_, fallbackTexture_.image, nullptr);
     }
-    instance_ = VK_NULL_HANDLE;
-    surface_ = VK_NULL_HANDLE;
-    window_ = nullptr;
-    physicalDevice_ = VK_NULL_HANDLE;
-    device_ = VK_NULL_HANDLE;
-    graphicsQueue_ = VK_NULL_HANDLE;
-    swapchain_ = VK_NULL_HANDLE;
-    renderPass_ = VK_NULL_HANDLE;
-    pipelineLayout_ = VK_NULL_HANDLE;
-    graphicsPipeline_ = VK_NULL_HANDLE;
-    hudPipeline_ = VK_NULL_HANDLE;
-    textureSetLayout_ = VK_NULL_HANDLE;
-    textureDescriptorPool_ = VK_NULL_HANDLE;
-    textureSampler_ = VK_NULL_HANDLE;
-    fallbackTextureSet_ = VK_NULL_HANDLE;
-    fallbackTexture_ = {};
-    commandPool_ = VK_NULL_HANDLE;
-    imageAvailableSem_ = VK_NULL_HANDLE;
-    renderFinishedSem_ = VK_NULL_HANDLE;
-    inFlightFence_ = VK_NULL_HANDLE;
-    cubeVertexBuffer_ = VK_NULL_HANDLE;
-    cubeVertexMemory_ = VK_NULL_HANDLE;
-    hudVertexBuffer_ = VK_NULL_HANDLE;
-    hudVertexMemory_ = VK_NULL_HANDLE;
-    depthImage_ = VK_NULL_HANDLE;
-    depthMemory_ = VK_NULL_HANDLE;
-    depthImageView_ = VK_NULL_HANDLE;
-    swapchainImages_.clear();
-    swapchainImageViews_.clear();
-    framebuffers_.clear();
-    commandBuffers_.clear();
+    if (fallbackTexture_.memory != VK_NULL_HANDLE) {
+        vkFreeMemory(device_, fallbackTexture_.memory, nullptr);
+    }
+    vkDestroyDescriptorSetLayout(device_, textureSetLayout_, nullptr);
+    for (auto fb : framebuffers_) vkDestroyFramebuffer(device_, fb, nullptr);
+    vkDestroyRenderPass(device_, renderPass_, nullptr);
+    vkDestroyImageView(device_, depthImageView_, nullptr);
+    vkDestroyImage(device_, depthImage_, nullptr);
+    vkFreeMemory(device_, depthMemory_, nullptr);
+    for (auto iv : swapchainImageViews_) vkDestroyImageView(device_, iv, nullptr);
+    vkDestroySwapchainKHR(device_, swapchain_, nullptr);
+    vkDestroyDevice(device_, nullptr);
+    vkDestroySurfaceKHR(instance_, surface_, nullptr);
+    vkDestroyInstance(instance_, nullptr);
     assetManager_ = nullptr;
     glbAssetAvailable_.clear();
     failedGlbAssets_.clear();

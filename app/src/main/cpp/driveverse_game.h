@@ -190,6 +190,7 @@ struct RenderBoxInstance {
     bool assetOverlay = false;
     bool assetModelInstance = false;
     bool mainCharacter = false;
+    bool vehicleProxy = false;
 };
 
 // ============================================================================
@@ -483,6 +484,7 @@ private:
     void stepPolice(float dt);
     void stepPetrolStationAndMorningTanker(float dt);
     void stepStockMarketTick(float dt);
+    void updateChaseCamera(float dt);
 
     std::vector<VehicleSpec> catalog_;
     std::vector<VehicleInstance> vehicles_;
@@ -497,6 +499,8 @@ private:
     BankLoanState economy_;
     PlayerState player_;
     GraphicsQualityConfig graphics_;
+    Vec3 chaseCameraPosition_;
+    bool chaseCameraInitialized_ = false;
 
     float timeOfDayHours_ = 9.5f;
     int currentDay_ = 1;

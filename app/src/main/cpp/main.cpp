@@ -7,16 +7,13 @@
 #include <android_native_app_glue.h>
 #include <jni.h>
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
-#include <exception>
 #include <mutex>
 #include <string>
 
 #define DV_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "DriveVerse", __VA_ARGS__)
-#define DV_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "DriveVerse", __VA_ARGS__)
 
 namespace {
 
@@ -30,12 +27,15 @@ struct EngineAppState {
     float lastTouchX = 0.0f;
     float lastTouchY = 0.0f;
     int32_t joystickPointerId = -1;
+    int32_t steeringPointerId = -1;
     int32_t gasPointerId = -1;
     int32_t brakePointerId = -1;
     int32_t hornPointerId = -1;
     int32_t lookPointerId = -1;
     float joystickX = 0.0f;
     float joystickY = 0.0f;
+    float steeringAngleDegrees = 0.0f;
+    float steeringTargetDegrees = 0.0f;
     int32_t screenW = 1280;
     int32_t screenH = 720;
 };
@@ -47,9 +47,6 @@ struct HudTouchEvent {
     int32_t pointerId;
 };
 
-std::mutex gGameMutex;
-std::atomic<bool> g_gameReady{false};
-EngineAppState* g_game = nullptr;
 std::mutex gHudTouchMutex;
 std::deque<HudTouchEvent> gHudTouchEvents;
 std::mutex gActivityMutex;
@@ -128,23 +125,32 @@ void handlePhoneTap(EngineAppState& state, float nx, float ny) {
 }
 
 void updateHudMovement(EngineAppState& state) {
-    state.input.moveRight = state.joystickX;
     if (state.game.player().activeVehicleIndex >= 0) {
+        state.input.moveRight = state.steeringAngleDegrees / 135.0f;
         state.input.moveForward = state.brakePointerId >= 0 ? -1.0f :
                                   state.gasPointerId >= 0 ? 1.0f : 0.0f;
     } else {
+        state.input.moveRight = state.joystickX;
         state.input.moveForward = state.joystickY;
     }
 }
 
+void setSteeringTarget(EngineAppState& state, float x) {
+    state.steeringTargetDegrees =
+        driveverse::clampf((x - 0.14f) / 0.14f, -1.0f, 1.0f) * 135.0f;
+}
+
 void clearHudPointers(EngineAppState& state) {
     state.joystickPointerId = -1;
+    state.steeringPointerId = -1;
     state.gasPointerId = -1;
     state.brakePointerId = -1;
     state.hornPointerId = -1;
     state.lookPointerId = -1;
     state.joystickX = 0.0f;
     state.joystickY = 0.0f;
+    state.steeringAngleDegrees = 0.0f;
+    state.steeringTargetDegrees = 0.0f;
     state.input.moveForward = 0.0f;
     state.input.moveRight = 0.0f;
     state.input.lookDeltaX = 0.0f;
@@ -193,23 +199,26 @@ void handleHudTouch(EngineAppState& state, const HudTouchEvent& touch) {
             return;
         }
         if (!driving && touch.x >= 0.74f && touch.y >= 0.40f && touch.y < 0.73f) {
-            bool nearVehicle = false;
+            bool nearCar = false;
             bool nearLift = false;
             constexpr float kEnterDistanceSquared = 4.5f * 4.5f;
             constexpr float kLiftDistanceSquared = 18.0f * 18.0f;
             for (const driveverse::VehicleInstance& vehicle : state.game.vehicles()) {
                 const driveverse::Vec3 delta = vehicle.position - state.game.player().position;
                 const float distanceSquared = delta.x * delta.x + delta.z * delta.z;
-                if (distanceSquared <= kEnterDistanceSquared) nearVehicle = true;
-                if (vehicle.isTrafficAI && distanceSquared <= kLiftDistanceSquared) nearLift = true;
+                if (distanceSquared <= kEnterDistanceSquared) nearCar = true;
+                if (vehicle.offeringLift && distanceSquared <= kLiftDistanceSquared) nearLift = true;
             }
             const int button = static_cast<int>((touch.y - 0.40f) / 0.11f);
-            if (button == 0 && nearVehicle) state.input.interactEnterExit = true;
-            else if (button == 1 && nearVehicle) state.input.triggerHandIKDoor = true;
+            if (button == 0 && nearCar) state.input.interactEnterExit = true;
+            else if (button == 1 && nearCar) state.input.triggerHandIKDoor = true;
             else if (button == 2 && nearLift) state.input.askForLift = true;
             return;
         }
-        if (driving && touch.y > 0.72f && touch.x >= 0.68f && touch.x < 0.99f) {
+        if (driving && touch.x < 0.31f && touch.y > 0.60f) {
+            state.steeringPointerId = touch.pointerId;
+            setSteeringTarget(state, touch.x);
+        } else if (driving && touch.y > 0.72f && touch.x >= 0.68f && touch.x < 0.99f) {
             if (touch.x < 0.83f) state.gasPointerId = touch.pointerId;
             else state.brakePointerId = touch.pointerId;
         } else if (touch.x < 0.31f && touch.y > 0.60f) {
@@ -228,6 +237,8 @@ void handleHudTouch(EngineAppState& state, const HudTouchEvent& touch) {
         if (touch.pointerId == state.joystickPointerId) {
             state.joystickX = driveverse::clampf((touch.x - 0.14f) / 0.12f, -1.0f, 1.0f);
             state.joystickY = driveverse::clampf((0.78f - touch.y) / 0.12f, -1.0f, 1.0f);
+        } else if (touch.pointerId == state.steeringPointerId) {
+            setSteeringTarget(state, touch.x);
         } else if (touch.pointerId == state.lookPointerId) {
             state.input.lookDeltaX = (touch.x - state.lastTouchX) * state.screenW;
             state.input.lookDeltaY = (touch.y - state.lastTouchY) * state.screenH;
@@ -243,6 +254,10 @@ void handleHudTouch(EngineAppState& state, const HudTouchEvent& touch) {
             state.joystickPointerId = -1;
             state.joystickX = 0.0f;
             state.joystickY = 0.0f;
+        }
+        if (touch.pointerId == state.steeringPointerId) {
+            state.steeringPointerId = -1;
+            state.steeringTargetDegrees = 0.0f;
         }
         if (touch.pointerId == state.gasPointerId) state.gasPointerId = -1;
         if (touch.pointerId == state.brakePointerId) state.brakePointerId = -1;
@@ -296,23 +311,26 @@ void publishHudState(const EngineAppState& state) {
 
     const driveverse::DriveVerseGame& game = state.game;
     const int activeVehicle = game.player().activeVehicleIndex;
-    bool nearVehicle = false;
+    bool nearCar = false;
     bool nearLift = false;
     constexpr float kEnterDistanceSquared = 4.5f * 4.5f;
     constexpr float kLiftDistanceSquared = 18.0f * 18.0f;
     for (const driveverse::VehicleInstance& vehicle : game.vehicles()) {
         const driveverse::Vec3 delta = vehicle.position - game.player().position;
         const float distanceSquared = delta.x * delta.x + delta.z * delta.z;
-        if (distanceSquared <= kEnterDistanceSquared) nearVehicle = true;
-        if (vehicle.isTrafficAI && distanceSquared <= kLiftDistanceSquared) nearLift = true;
+        if (activeVehicle < 0 && distanceSquared <= kEnterDistanceSquared) nearCar = true;
+        if (activeVehicle < 0 && vehicle.offeringLift &&
+            distanceSquared <= kLiftDistanceSquared) nearLift = true;
     }
 
     int speedKmh = 0;
+    int fuelPercent = 0;
     std::string gear = "G1";
     bool lightsOn = false;
     if (activeVehicle >= 0 && static_cast<size_t>(activeVehicle) < game.vehicles().size()) {
         const driveverse::VehicleInstance& vehicle = game.vehicles()[static_cast<size_t>(activeVehicle)];
         speedKmh = static_cast<int>(std::lround(std::abs(vehicle.speedKmh)));
+        fuelPercent = static_cast<int>(std::lround(vehicle.fuelPercent));
         gear = vehicle.isReversing ? "R" : "G" + std::to_string(vehicle.currentGear);
         lightsOn = vehicle.headlightsOn;
     }
@@ -353,29 +371,17 @@ void publishHudState(const EngineAppState& state) {
     jstring javaSecondary = javaString(secondary);
     jstring javaTertiary = javaString(tertiary);
     jstring javaStatus = javaString(state.phoneUi.status);
-    if (env->ExceptionCheck() || javaGear == nullptr || javaPrimary == nullptr ||
-        javaSecondary == nullptr || javaTertiary == nullptr || javaStatus == nullptr) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        if (javaGear != nullptr) env->DeleteLocalRef(javaGear);
-        if (javaPrimary != nullptr) env->DeleteLocalRef(javaPrimary);
-        if (javaSecondary != nullptr) env->DeleteLocalRef(javaSecondary);
-        if (javaTertiary != nullptr) env->DeleteLocalRef(javaTertiary);
-        if (javaStatus != nullptr) env->DeleteLocalRef(javaStatus);
-        env->DeleteLocalRef(activity);
-        if (attached) vm->DetachCurrentThread();
-        return;
-    }
     const jlong cash = static_cast<jlong>(std::max(0.0, game.economy().cashInr));
     env->CallVoidMethod(activity, updateMethod,
                         activeVehicle >= 0 ? JNI_TRUE : JNI_FALSE,
-                        static_cast<jint>(speedKmh), javaGear, cash,
-                        nearVehicle ? JNI_TRUE : JNI_FALSE,
+                        static_cast<jint>(speedKmh), static_cast<jint>(fuelPercent),
+                        static_cast<jfloat>(state.steeringAngleDegrees), javaGear, cash,
+                        nearCar ? JNI_TRUE : JNI_FALSE,
                         nearLift ? JNI_TRUE : JNI_FALSE,
                         lightsOn ? JNI_TRUE : JNI_FALSE,
                         state.phoneUi.open ? JNI_TRUE : JNI_FALSE,
                         static_cast<jint>(page), javaPrimary, javaSecondary,
                         javaTertiary, javaStatus);
-    if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(javaGear);
     env->DeleteLocalRef(javaPrimary);
     env->DeleteLocalRef(javaSecondary);
@@ -395,6 +401,8 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
     const int32_t action = encodedAction & AMOTION_EVENT_ACTION_MASK;
     if (action == AMOTION_EVENT_ACTION_CANCEL) {
         state->joystickPointerId = -1;
+        state->steeringPointerId = -1;
+        state->steeringTargetDegrees = 0.0f;
         state->gasPointerId = -1;
         state->brakePointerId = -1;
         state->hornPointerId = -1;
@@ -412,11 +420,12 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT) : 0;
     const int32_t pointerId = AMotionEvent_getPointerId(event, pointerIndex);
     auto updateMovement = [&]() {
-        state->input.moveRight = state->joystickX;
         if (state->game.player().activeVehicleIndex >= 0) {
+            state->input.moveRight = state->steeringAngleDegrees / 135.0f;
             state->input.moveForward = state->brakePointerId >= 0 ? -1.0f :
                                        state->gasPointerId >= 0 ? 1.0f : 0.0f;
         } else {
+            state->input.moveRight = state->joystickX;
             state->input.moveForward = state->joystickY;
         }
     };
@@ -429,6 +438,10 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         if (state->phoneUi.open) {
             handlePhoneTap(*state, nx, ny);
             return 1;
+        } else if (state->game.player().activeVehicleIndex >= 0 &&
+                   nx < 0.31f && ny > 0.60f) {
+            state->steeringPointerId = pointerId;
+            setSteeringTarget(*state, nx);
         } else if (nx < 0.32f && ny > 0.60f) {
             state->joystickPointerId = pointerId;
         } else if (ny > 0.75f && nx >= 0.64f && nx < 0.76f) {
@@ -500,6 +513,9 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
                 const float radiusY = shortSide * 0.125f / std::max(1, state->screenH);
                 state->joystickX = driveverse::clampf((nx - 0.15f) / radiusX, -1.0f, 1.0f);
                 state->joystickY = driveverse::clampf((0.78f - ny) / radiusY, -1.0f, 1.0f);
+            } else if (id == state->steeringPointerId) {
+                const float nx = x / static_cast<float>(std::max(1, state->screenW));
+                setSteeringTarget(*state, nx);
             } else if (id == state->lookPointerId) {
                 state->input.lookDeltaX = x - state->lastTouchX;
                 state->input.lookDeltaY = y - state->lastTouchY;
@@ -515,6 +531,10 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         if (pointerId == state->joystickPointerId) {
             state->joystickPointerId = -1;
             state->joystickX = state->joystickY = 0.0f;
+        }
+        if (pointerId == state->steeringPointerId) {
+            state->steeringPointerId = -1;
+            state->steeringTargetDegrees = 0.0f;
         }
         if (pointerId == state->gasPointerId) state->gasPointerId = -1;
         if (pointerId == state->brakePointerId) state->brakePointerId = -1;
@@ -535,22 +555,17 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
-            if (app->window && app->activity && app->activity->assetManager) {
-                const bool wasActive = state->active;
+            if (app->window) {
                 state->screenW = ANativeWindow_getWidth(app->window);
                 state->screenH = ANativeWindow_getHeight(app->window);
                 if (state->renderer.initialize(app->window, app->activity->assetManager)) {
                     state->active = true;
-                    if (!wasActive && !state->audio.initialize()) {
+                    if (!state->audio.initialize()) {
                         DV_LOGI("Procedural audio unavailable; continuing without sound");
                     }
                     DV_LOGI("DriveVerse Vulkan 1.1 initialized (%dx%d), %zu vehicles, %zu static meshes",
                             state->screenW, state->screenH,
                             state->game.vehicles().size(), state->game.staticMeshes().size());
-                } else {
-                    state->active = false;
-                    state->renderer.shutdown();
-                    DV_LOGI("Vulkan initialization failed; waiting for a valid window");
                 }
             }
             break;
@@ -578,80 +593,40 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-extern "C" JNIEXPORT jboolean JNICALL
+extern "C" JNIEXPORT void JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activity) {
-    bool gameReady = false;
-    {
-        std::lock_guard<std::mutex> gameLock(gGameMutex);
-        gameReady = g_gameReady.load() && g_game != nullptr;
-    }
-    if (!gameReady || env == nullptr || activity == nullptr) return JNI_FALSE;
-
     JavaVM* vm = nullptr;
-    if (env->GetJavaVM(&vm) != JNI_OK) return JNI_FALSE;
+    if (env->GetJavaVM(&vm) != JNI_OK) return;
     jclass activityClass = env->GetObjectClass(activity);
-    if (activityClass == nullptr) return JNI_FALSE;
+    if (activityClass == nullptr) return;
     jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
-        "(ZILjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(ZIIFLjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     env->DeleteLocalRef(activityClass);
     if (updateMethod == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
-        return JNI_FALSE;
+        return;
     }
 
     jobject activityReference = env->NewGlobalRef(activity);
-    if (activityReference == nullptr) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return JNI_FALSE;
-    }
+    if (activityReference == nullptr) return;
     std::lock_guard<std::mutex> lock(gActivityMutex);
     if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
     gJavaVm = vm;
     gActivity = activityReference;
     gUpdateHudMethod = updateMethod;
-    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeDetach(JNIEnv* env, jobject) {
-    bool gameReady = false;
-    {
-        std::lock_guard<std::mutex> gameLock(gGameMutex);
-        gameReady = g_gameReady.load() && g_game != nullptr;
-    }
-    if (env == nullptr) return;
-    if (!gameReady) {
-        {
-            std::lock_guard<std::mutex> lock(gActivityMutex);
-            if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
-            gActivity = nullptr;
-            gUpdateHudMethod = nullptr;
-        }
-        {
-            std::lock_guard<std::mutex> touchLock(gHudTouchMutex);
-            gHudTouchEvents.clear();
-        }
-        return;
-    }
     std::lock_guard<std::mutex> lock(gActivityMutex);
     if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
     gActivity = nullptr;
     gUpdateHudMethod = nullptr;
-    {
-        std::lock_guard<std::mutex> touchLock(gHudTouchMutex);
-        gHudTouchEvents.clear();
-    }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint action,
                                                      jfloat x, jfloat y, jint pointerId) {
-    bool gameReady = false;
-    {
-        std::lock_guard<std::mutex> gameLock(gGameMutex);
-        gameReady = g_gameReady.load() && g_game != nullptr;
-    }
-    if (!gameReady) return;
     std::lock_guard<std::mutex> lock(gHudTouchMutex);
     if (gHudTouchEvents.size() >= 128) gHudTouchEvents.pop_front();
     gHudTouchEvents.push_back({static_cast<int32_t>(action), x, y,
@@ -659,14 +634,7 @@ Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 }
 
 void android_main(struct android_app* app) {
-    try {
-    if (app == nullptr) return;
     EngineAppState state;
-    {
-        std::lock_guard<std::mutex> lock(gGameMutex);
-        g_game = &state;
-        g_gameReady.store(true);
-    }
     app->userData = &state;
     app->onAppCmd = handleAppCmd;
     app->onInputEvent = handleInputEvent;
@@ -683,9 +651,6 @@ void android_main(struct android_app* app) {
             if (app->destroyRequested) {
                 state.audio.shutdown();
                 state.renderer.shutdown();
-                std::lock_guard<std::mutex> lock(gGameMutex);
-                g_gameReady.store(false);
-                g_game = nullptr;
                 return;
             }
         }
@@ -696,6 +661,12 @@ void android_main(struct android_app* app) {
             float dt = std::chrono::duration<float>(now - prevTime).count();
             prevTime = now;
             elapsed += dt;
+            if (state.game.player().activeVehicleIndex < 0) {
+                state.steeringTargetDegrees = 0.0f;
+            }
+            state.steeringAngleDegrees = driveverse::lerpf(
+                state.steeringAngleDegrees, state.steeringTargetDegrees, dt * 10.0f);
+            updateHudMovement(state);
 
             const driveverse::HandIKPhase handIKBefore = state.game.player().handIK.phase;
             state.game.update(dt, state.input);
@@ -723,17 +694,6 @@ void android_main(struct android_app* app) {
             publishHudState(state);
             state.renderer.renderFrame(state.game, elapsed, state.phoneUi);
         }
-    }
-    } catch (const std::exception& error) {
-        DV_LOGE("Native startup/runtime exception: %s", error.what());
-        std::lock_guard<std::mutex> lock(gGameMutex);
-        g_gameReady.store(false);
-        g_game = nullptr;
-    } catch (...) {
-        DV_LOGE("Unknown native startup/runtime exception");
-        std::lock_guard<std::mutex> lock(gGameMutex);
-        g_gameReady.store(false);
-        g_game = nullptr;
     }
 }
 

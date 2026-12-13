@@ -32,6 +32,12 @@ int main() {
         assert(spec.id.find("byd") == std::string::npos);
         assert(spec.id.find("fortuner") == std::string::npos);
         assert(spec.id.find("ciaz") == std::string::npos);
+        assert(spec.assetFile.size() >= 4);
+        assert(spec.assetFile.substr(spec.assetFile.size() - 4) == ".glb");
+        std::ifstream modelFile("app/src/main/assets/" + spec.assetFile, std::ios::binary);
+        uint8_t header[12]{};
+        assert(modelFile.read(reinterpret_cast<char*>(header), sizeof(header)));
+        assert(GlbAssetLoader::inspectBuffer(spec.assetFile, header, sizeof(header)).validGlb);
     }
 
     // 3. Verify world scale: 323+ static meshes, 34+ lights, Minecraft City, Stadium, Forest, Airport
@@ -48,15 +54,34 @@ int main() {
     assert(zones.count("NorthBridge") > 0);
     assert(zones.count("PetrolStation") > 0);
     bool hasContinuousTerrain = false;
+    bool hasWetAvenues = true;
+    bool hasRaisedRoadLines = true;
+    bool hasRaisedSidewalks = true;
+    bool hasBuildingGlb = true;
     size_t sidewalkCount = 0;
     for (const StaticMesh& mesh : game.staticMeshes()) {
         if (mesh.name == "City_Continuous_Terrain") {
-            hasContinuousTerrain = mesh.position.y == -0.08f && mesh.scale.x >= 3000.0f &&
-                                   mesh.scale.z >= 3000.0f;
+            hasContinuousTerrain = mesh.position.y == -0.15f && mesh.scale.y == 0.10f &&
+                                   mesh.scale.x >= 3000.0f && mesh.scale.z >= 3000.0f;
         }
-        if (mesh.name.find("Sidewalk_") == 0) ++sidewalkCount;
+        if (mesh.name.find("Avenue_") == 0) {
+            hasWetAvenues = hasWetAvenues && mesh.position.y == 0.0f &&
+                            mesh.roughness == 0.22f && mesh.metallic == 0.15f;
+        }
+        if (mesh.name.find("YellowLine_") == 0) {
+            hasRaisedRoadLines = hasRaisedRoadLines && mesh.position.y == 0.04f;
+        }
+        if (mesh.name.find("Sidewalk_") == 0) {
+            ++sidewalkCount;
+            hasRaisedSidewalks = hasRaisedSidewalks && mesh.position.y == 0.02f;
+        }
+        if (mesh.name.find("Skyscraper_") == 0) {
+            hasBuildingGlb = hasBuildingGlb && mesh.assetModelInstance &&
+                             mesh.assetFile == "ny_blvd_city.glb";
+        }
     }
     assert(hasContinuousTerrain);
+    assert(hasWetAvenues && hasRaisedRoadLines && hasRaisedSidewalks && hasBuildingGlb);
     assert(sidewalkCount >= 20);
 
     // 4. Verify 130,000+ 10-year stock market data points + buy/sell trading
@@ -131,7 +156,32 @@ int main() {
     assert(!game.vehicles()[0].isPlayerControlled);
     assert(game.selectVehicleForPlayer(0));
 
-    // 10. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
+    // 10. Verify the driving chase camera starts behind the car and smoothly follows.
+    DriveVerseGame chaseGame;
+    assert(chaseGame.selectVehicleForPlayer(0));
+    VehicleInstance& chaseVehicle = chaseGame.vehiclesMutable()[0];
+    chaseVehicle.position = {1000.0f, 0.0f, 1000.0f};
+    chaseVehicle.yawRad = 0.6f;
+    chaseVehicle.speedKmh = 0.0f;
+    chaseGame.playerMutable().position = chaseVehicle.position;
+    chaseGame.update(0.016f, idleInput);
+    Mat4 chaseView;
+    Mat4 chaseProjection;
+    Vec3 chasePosition;
+    chaseGame.computeCameraMatrices(16.0f / 9.0f, chaseView, chaseProjection, chasePosition);
+    const float expectedCameraX = chaseVehicle.position.x - std::sin(chaseVehicle.yawRad) * 6.8f;
+    const float expectedCameraZ = chaseVehicle.position.z - std::cos(chaseVehicle.yawRad) * 6.8f;
+    assert(std::fabs(chasePosition.x - expectedCameraX) < 0.01f);
+    assert(std::fabs(chasePosition.y - 2.5f) < 0.01f);
+    assert(std::fabs(chasePosition.z - expectedCameraZ) < 0.01f);
+    const float cameraXBeforeFollow = chasePosition.x;
+    chaseVehicle.position.x += 10.0f;
+    chaseGame.update(0.016f, idleInput);
+    chaseGame.computeCameraMatrices(16.0f / 9.0f, chaseView, chaseProjection, chasePosition);
+    assert(chasePosition.x > cameraXBeforeFollow);
+    assert(chasePosition.x < cameraXBeforeFollow + 10.0f);
+
+    // 11. Verify 4K multi-part render instances (body + cabin + grille + 4 wheels + doors)
     if (game.player().activeVehicleIndex >= 0) {
         assert(game.enterOrExitNearestVehicle());
     }
@@ -155,12 +205,11 @@ int main() {
     }
     assert(clearcoatCount >= 33);
 
-    // 11. Verify mapped world assets use actual GLB instances.
+    // 12. Verify mapped world assets use actual GLB instances.
     bool hasCharacterModel = false;
     for (const RenderBoxInstance& box : boxes) {
         if (box.mainCharacter) {
-            hasCharacterModel = box.assetFile == "football_player.glb" ||
-                                box.assetFile == "lucia.glb";
+            hasCharacterModel = box.assetFile == "football_player.glb";
         }
     }
     assert(hasCharacterModel);
@@ -168,7 +217,7 @@ int main() {
     const std::set<std::string> expectedWorldAssets = {
         "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
         "boeing_c17b_globemaster.glb", "forest_trees_scene.glb", "cupmarked_stone.glb",
-        "football_player.glb", "wap7_indian_locomotive.glb"
+        "football_player.glb", "wap7_indian_locomotive.glb", "ny_blvd_city.glb"
     };
     for (const std::string& asset : expectedWorldAssets) {
         assert(vehicleModelAssets.count(asset) == 1);
@@ -181,7 +230,7 @@ int main() {
         if (mesh.assetModelInstance) assert(!mesh.assetFile.empty());
     }
 
-    // 12. Verify 4K GLB 2.0 binary container parser
+    // 13. Verify 4K GLB 2.0 binary container parser
     const std::string jsonStr = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"mimeType\":\"image/png\",\"name\":\"4096_albedo\"}]}";
     std::vector<uint8_t> mockGlb;
     auto pushU32 = [&](uint32_t v) {

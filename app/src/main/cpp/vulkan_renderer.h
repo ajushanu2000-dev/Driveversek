@@ -84,6 +84,11 @@ private:
         uint32_t indexCount = 0;
         VkDescriptorSet textureSet = VK_NULL_HANDLE;
         std::array<float, 4> baseColor{1.0f, 1.0f, 1.0f, 1.0f};
+        std::string nodeName;
+        std::string meshName;
+        Vec3 wheelPivot;
+        bool isWheel = false;
+        bool isFrontWheel = false;
         float metallic = 1.0f;
         float roughness = 1.0f;
         float emissive = 0.0f;
@@ -92,15 +97,14 @@ private:
     struct GltfModelResource {
         std::vector<GltfTextureResource> textures;
         std::vector<GltfPrimitiveResource> primitives;
+        Vec3 targetDimensions{1.0f, 1.0f, 1.0f};
         uint64_t lastUsedFrame = 0;
     };
 
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
-    ANativeWindow* window_ = nullptr;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
-    VkFormat depthFormat_ = VK_FORMAT_D32_SFLOAT;
     VkQueue graphicsQueue_ = VK_NULL_HANDLE;
     uint32_t graphicsQueueFamily_ = 0;
 
