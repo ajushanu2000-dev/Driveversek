@@ -928,7 +928,7 @@ void DriveVerseGame::stepVehicleTransmission(VehicleInstance& veh, float throttl
             } else if (throttle > 0.01f) {
                 veh.isReversing = false;
             }
-        }
+}
         const float speedLimitKmh = veh.isReversing ? 35.0f : spec.topSpeedKmh;
         veh.speedKmh = std::min(speedLimitKmh, speedMps * kMpsToKmh);
     }
@@ -1381,18 +1381,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             });
         }
 
-        // Front Left & Right articulated doors (visible swing when Hand-IK opens them)
-        for (int d = 0; d < 2; ++d) {
-            const DoorState& ds = v.doors[static_cast<size_t>(d)];
-            float swing = ds.openAmount * ds.maxAngleRad * (ds.isRightSide ? -1.0f : 1.0f);
-            Vec3 handlePos = computeDoorHandleWorldPos(v, d);
-            pushVehicleBox({
-                handlePos,
-                {0.10f, spec.dimensions.y * 0.42f, 0.96f},
-                v.yawRad + swing, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
-                MaterialType4K::CarClearcoat4K, cc
-            });
-        }
+        // Floating procedural door boxes removed on all 33 vehicles (clean GLB meshes only).
 
         // Emissive LED Headlights & Brake Lights
         if (v.headlightsOn) {
@@ -1452,15 +1441,51 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         outBoxes.push_back(std::move(box));
     }
 
-    // 6. Player + Active 2-Bone Hand-IK Arm Segments
+    // 6. Main Character: Lucia 4K (loads lucia.glb automatically; clean non-T-pose Lucia fallback if missing)
     if (player_.activeVehicleIndex < 0) {
-        RenderBoxInstance playerBox{player_.position + Vec3{0.0f, 0.92f, 0.0f}, {0.55f, 1.84f, 0.42f},
-                                    player_.yawRad, {0.16f, 0.62f, 0.88f}, 0.7f, 0.0f, 0.0f, 0.0f,
-                                    MaterialType4K::SkinFabric4K, 0.0f};
-        playerBox.assetFile = "football_player.glb";
-        playerBox.assetModelInstance = true;
-        playerBox.mainCharacter = true;
-        outBoxes.push_back(std::move(playerBox));
+        const float cy = std::cos(player_.yawRad);
+        const float sy = std::sin(player_.yawRad);
+        auto playerToWorld = [&](Vec3 local) -> Vec3 {
+            return {
+                player_.position.x + local.x * cy + local.z * sy,
+                player_.position.y + local.y,
+                player_.position.z - local.x * sy + local.z * cy
+            };
+        };
+        // Full-height 1.80m GLB anchor for Lucia 4K (used when lucia.glb is present in assets/)
+        RenderBoxInstance luciaModelSlot{player_.position + Vec3{0.0f, 0.90f, 0.0f}, {0.58f, 1.80f, 0.44f},
+                                         player_.yawRad, {1.0f, 1.0f, 1.0f}, 0.55f, 0.0f, 0.0f, 0.0f,
+                                         MaterialType4K::SkinFabric4K, 0.0f};
+        luciaModelSlot.assetFile = "lucia.glb";
+        luciaModelSlot.assetModelInstance = true;
+        luciaModelSlot.mainCharacter = true;
+        outBoxes.push_back(std::move(luciaModelSlot));
+
+        // Clean articulated non-T-pose Lucia torso (hidden automatically when lucia.glb is present)
+        RenderBoxInstance luciaTorso{playerToWorld({0.0f, 1.16f, 0.0f}), {0.34f, 0.52f, 0.22f},
+                                     player_.yawRad, {0.92f, 0.26f, 0.42f}, 0.55f, 0.0f, 0.0f, 0.0f,
+                                     MaterialType4K::SkinFabric4K, 0.0f};
+        luciaTorso.assetFile = "lucia.glb";
+        luciaTorso.mainCharacter = true;
+        outBoxes.push_back(std::move(luciaTorso));
+
+        auto pushLuciaPart = [&](Vec3 localPos, Vec3 scale, Vec3 color) {
+            RenderBoxInstance part{playerToWorld(localPos), scale, player_.yawRad,
+                                   color, 0.62f, 0.0f, 0.0f, 0.0f,
+                                   MaterialType4K::SkinFabric4K, 0.0f};
+            part.assetFile = "lucia.glb";
+            part.mainCharacter = true;
+            outBoxes.push_back(std::move(part));
+        };
+        // Head + dark hair + relaxed arms at sides (NO T-pose) + jeans + shoes
+        pushLuciaPart({0.0f, 1.60f, 0.0f},   {0.22f, 0.25f, 0.22f}, {0.86f, 0.68f, 0.55f}); // Head
+        pushLuciaPart({0.0f, 1.64f, -0.04f}, {0.26f, 0.28f, 0.24f}, {0.10f, 0.07f, 0.06f}); // Dark hair
+        pushLuciaPart({-0.23f, 1.10f, 0.0f}, {0.10f, 0.54f, 0.10f}, {0.86f, 0.68f, 0.55f}); // Left arm (down)
+        pushLuciaPart({ 0.23f, 1.10f, 0.0f}, {0.10f, 0.54f, 0.10f}, {0.86f, 0.68f, 0.55f}); // Right arm (down)
+        pushLuciaPart({-0.10f, 0.46f, 0.0f}, {0.14f, 0.78f, 0.15f}, {0.14f, 0.24f, 0.44f}); // Left leg (denim)
+        pushLuciaPart({ 0.10f, 0.46f, 0.0f}, {0.14f, 0.78f, 0.15f}, {0.14f, 0.24f, 0.44f}); // Right leg (denim)
+        pushLuciaPart({-0.10f, 0.06f, 0.04f},{0.14f, 0.10f, 0.24f}, {0.95f, 0.95f, 0.97f}); // Left sneaker
+        pushLuciaPart({ 0.10f, 0.06f, 0.04f},{0.14f, 0.10f, 0.24f}, {0.95f, 0.95f, 0.97f}); // Right sneaker
         if (player_.handIK.phase != HandIKPhase::Idle) {
             const auto& pose = player_.handIK.currentPose;
             Vec3 upperMid = lerp3(pose.shoulderPos, pose.elbowPos, 0.5f);
