@@ -11,6 +11,35 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kKmhToMps = 1.0f / 3.6f;
 constexpr float kMpsToKmh = 3.6f;
+
+float worldGroundHeight(const Vec3& position) {
+    if (position.x >= 240.0f && position.x <= 350.0f &&
+        std::fabs(position.z) <= 45.0f) return 1.2f;
+    if (std::fabs(position.z) > 7.0f) return 0.0f;
+    if (position.x >= 60.0f && position.x < 80.0f) {
+        return (position.x - 60.0f) * 0.1f;
+    }
+    if (position.x >= 80.0f && position.x <= 170.0f) return 2.0f;
+    if (position.x > 170.0f && position.x <= 190.0f) {
+        return (190.0f - position.x) * 0.1f;
+    }
+    if (position.x > 190.0f && position.x < 240.0f) {
+        return (position.x - 190.0f) * 0.024f;
+    }
+    return 0.0f;
+}
+
+bool overlapsBuilding(const std::vector<StaticMesh>& meshes, const Vec3& position,
+                      float halfWidth, float halfDepth) {
+    for (const StaticMesh& mesh : meshes) {
+        if (mesh.kind != MeshKind::Building) continue;
+        if (std::fabs(position.x - mesh.position.x) < halfWidth + mesh.scale.x * 0.5f &&
+            std::fabs(position.z - mesh.position.z) < halfDepth + mesh.scale.z * 0.5f) {
+            return true;
+        }
+    }
+    return false;
+}
 }  // namespace
 
 // ============================================================================
@@ -84,6 +113,8 @@ void DriveVerseGame::initializeWorld() {
     lights_.clear();
     npcs_.clear();
     stockMarket_.clear();
+    player_.position = {0.0f, 0.0f, 0.0f};
+    player_.yawRad = 0.0f;
 
     buildVehicleCatalog();
     buildStaticCityWorld();
@@ -254,6 +285,9 @@ void DriveVerseGame::buildStaticCityWorld() {
             case MeshKind::Bridge:
                 m.materialType = MaterialType4K::Asphalt4K;
                 break;
+            case MeshKind::River:
+                m.materialType = MaterialType4K::RiverWater4K;
+                break;
             case MeshKind::Building:
             case MeshKind::Landmark:
             case MeshKind::PetrolStation:
@@ -297,12 +331,17 @@ void DriveVerseGame::buildStaticCityWorld() {
     // 1. 5x5 City Avenues (10 road strips + 60 yellow centerline dashes = 70 meshes)
     for (int i = -2; i <= 2; ++i) {
         float coord = static_cast<float>(i) * 80.0f;
+        const bool icyMainRoad = i == 0;
+        const Vec3 roadColor = icyMainRoad ? Vec3{0.075f, 0.12f, 0.16f}
+                                           : Vec3{0.16f, 0.16f, 0.18f};
+        const float roadRoughness = icyMainRoad ? 0.07f : 0.22f;
+        const float roadMetallic = icyMainRoad ? 0.48f : 0.15f;
         push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {coord, 0.0f, 0.0f}, {16.0f, 0.08f, 420.0f},
-             {0.16f, 0.16f, 0.18f}, 0.22f, 0.15f);
+             roadColor, roadRoughness, roadMetallic);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {0.0f, 0.0f, coord}, {420.0f, 0.08f, 16.0f},
-             {0.16f, 0.16f, 0.18f}, 0.22f, 0.15f);
+             roadColor, roadRoughness, roadMetallic);
            for (int side : {-1, 1}) {
               const float edge = static_cast<float>(side) * 10.0f;
               push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
@@ -314,16 +353,29 @@ void DriveVerseGame::buildStaticCityWorld() {
                   {0.0f, 0.02f, coord + edge}, {420.0f, 0.08f, 3.0f},
                   {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
            }
+        if (icyMainRoad) {
+            for (int side : {-1, 1}) {
+                const float edge = static_cast<float>(side) * 8.4f;
+                push("IcyRoad_Curb_NS_" + std::to_string(side), "Downtown", MeshKind::Road,
+                     {edge, 0.18f, 0.0f}, {0.55f, 0.36f, 420.0f},
+                     {0.38f, 0.66f, 0.75f}, 0.34f, 0.18f);
+                push("IcyRoad_Curb_EW_" + std::to_string(side), "Downtown", MeshKind::Road,
+                     {0.0f, 0.18f, edge}, {420.0f, 0.36f, 0.55f},
+                     {0.38f, 0.66f, 0.75f}, 0.34f, 0.18f);
+            }
+        }
         for (int seg = -3; seg <= 2; ++seg) {
             float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
+            const Vec3 lineColor = icyMainRoad ? Vec3{0.68f, 0.92f, 1.0f}
+                                               : Vec3{0.95f, 0.78f, 0.12f};
             push("YellowLine_NS_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
                  {coord, 0.04f, posAlong}, {0.35f, 0.02f, 18.0f},
-                 {0.95f, 0.78f, 0.12f}, 0.5f);
+                 lineColor, 0.5f);
             push("YellowLine_EW_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
                  {posAlong, 0.04f, coord}, {18.0f, 0.02f, 0.35f},
-                 {0.95f, 0.78f, 0.12f}, 0.5f);
+                 lineColor, 0.5f);
         }
     }
 
@@ -411,27 +463,76 @@ void DriveVerseGame::buildStaticCityWorld() {
              {0.48f, 0.46f, 0.42f}, 0.9f, 0.05f, 0.0f, 0.0f,
             "minecraft_city_3d.glb", true);
 
-    // 7. Dirt Bridge + Grand Cathedral (12 meshes)
-    push("DirtBridge_Span", "CathedralDistrict", MeshKind::Bridge,
-         {210.0f, 1.5f, 40.0f}, {60.0f, 1.0f, 14.0f}, {0.48f, 0.36f, 0.22f}, 0.95f);
+    // 7. Raised dirt bridge across a visible river to the cathedral plateau.
+    push("CastleRiver", "CathedralDistrict", MeshKind::River,
+         {125.0f, -0.12f, 0.0f}, {90.0f, 0.10f, 42.0f},
+         {0.035f, 0.24f, 0.42f}, 0.12f, 0.48f);
+    for (int ramp = 0; ramp < 10; ++ramp) {
+        const float westX = 61.0f + static_cast<float>(ramp) * 2.0f;
+        const float eastX = 171.0f + static_cast<float>(ramp) * 2.0f;
+        const float westTop = 0.2f + static_cast<float>(ramp) * 0.2f;
+        const float eastTop = 2.0f - static_cast<float>(ramp) * 0.2f;
+        push("DirtBridge_WestRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
+             MeshKind::Bridge, {westX, westTop - 0.10f, 0.0f}, {2.0f, 0.20f, 14.0f},
+             {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
+        push("DirtBridge_EastRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
+             MeshKind::Bridge, {eastX, eastTop - 0.10f, 0.0f}, {2.0f, 0.20f, 14.0f},
+             {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
+        for (int side : {-1, 1}) {
+            const float guardZ = static_cast<float>(side) * 7.55f;
+            push("DirtBridge_WestGuard_" + std::to_string(ramp + 1) + "_" +
+                     std::to_string(side), "CathedralDistrict", MeshKind::Bridge,
+                 {westX, westTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.35f},
+                 {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
+            push("DirtBridge_EastGuard_" + std::to_string(ramp + 1) + "_" +
+                     std::to_string(side), "CathedralDistrict", MeshKind::Bridge,
+                 {eastX, eastTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.35f},
+                 {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
+        }
+    }
+    push("DirtBridge_Deck", "CathedralDistrict", MeshKind::Bridge,
+         {125.0f, 1.65f, 0.0f}, {90.0f, 0.70f, 14.0f},
+         {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
+    for (int ramp = 0; ramp < 10; ++ramp) {
+        const float x = 192.0f + static_cast<float>(ramp) * 5.0f;
+        const float top = 0.12f + static_cast<float>(ramp) * 0.12f;
+        push("CastleDirtApproachRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
+             MeshKind::Bridge, {x, top - 0.06f, 0.0f}, {5.0f, 0.12f, 18.0f},
+             {0.44f, 0.32f, 0.19f}, 0.96f, 0.0f);
+    }
+    push("CastlePlateau", "CathedralDistrict", MeshKind::Bridge,
+         {295.0f, 0.6f, 0.0f}, {110.0f, 1.2f, 90.0f},
+         {0.42f, 0.31f, 0.19f}, 0.98f, 0.0f);
+    for (int pillar = 0; pillar < 3; ++pillar) {
+        push("DirtBridge_RiverPillar_" + std::to_string(pillar + 1),
+             "CathedralDistrict", MeshKind::Bridge,
+             {100.0f + static_cast<float>(pillar) * 25.0f, 0.55f, 0.0f},
+             {2.4f, 1.9f, 2.4f}, {0.42f, 0.40f, 0.36f}, 0.84f, 0.08f);
+    }
+    for (int side : {-1, 1}) {
+        const float guardZ = static_cast<float>(side) * 7.55f;
+        push("DirtBridge_DeckGuard_" + std::to_string(side), "CathedralDistrict",
+             MeshKind::Bridge, {125.0f, 2.55f, guardZ}, {90.0f, 0.9f, 0.35f},
+             {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
+    }
     push("GrandCathedral_Nave", "CathedralDistrict", MeshKind::Cathedral,
-         {290.0f, 16.0f, 40.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f,
+         {295.0f, 17.2f, 0.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f,
          0.05f, 0.0f, 0.0f, "cathedral_mc.glb", true);
     push("GrandCathedral_BellTowerL", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 28.0f, 28.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
+         {273.0f, 28.0f, -12.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
          0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_BellTowerR", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 28.0f, 52.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
+         {273.0f, 28.0f, 12.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
          0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_SpireL", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 62.0f, 28.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
+         {273.0f, 62.0f, -12.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
          0.0f, 0.0f, "cathedral_mc.glb");
     push("GrandCathedral_SpireR", "CathedralDistrict", MeshKind::Cathedral,
-         {268.0f, 62.0f, 52.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
+         {273.0f, 62.0f, 12.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
          0.0f, 0.0f, "cathedral_mc.glb");
     for (int col = 0; col < 6; ++col) {
         push("GrandCathedral_Buttress_" + std::to_string(col + 1), "CathedralDistrict", MeshKind::Cathedral,
-             {274.0f + static_cast<float>(col) * 6.5f, 10.0f, 25.0f},
+             {279.0f + static_cast<float>(col) * 6.5f, 10.0f, -13.0f},
                  {2.2f, 20.0f, 3.0f}, {0.78f, 0.74f, 0.66f}, 0.8f,
                  0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     }
@@ -589,7 +690,7 @@ void DriveVerseGame::spawnVehicles() {
             v.position = {16.0f, 0.0f, 12.0f};
             v.isTrafficAI = false;
         } else if (i == 0) {
-            v.position = {8.0f, 0.0f, 16.0f};
+            v.position = {0.0f, 0.0f, 4.0f};
             v.isTrafficAI = false;
         } else {
             int lane = static_cast<int>(i % 5) - 2;
@@ -1092,7 +1193,12 @@ void DriveVerseGame::update(float dt, const InputState& input) {
         float moveSpeed = 4.6f;
         player_.yawRad += input.moveRight * 2.2f * dt;
         Vec3 forward{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
-        player_.position = player_.position + forward * (input.moveForward * moveSpeed * dt);
+        const Vec3 nextPosition =
+            player_.position + forward * (input.moveForward * moveSpeed * dt);
+        if (!overlapsBuilding(staticMeshes_, nextPosition, 0.3f, 0.24f)) {
+            player_.position = nextPosition;
+            player_.position.y = worldGroundHeight(player_.position);
+        }
     } else if (input.toggleLights) {
         auto& v = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
         v.headlightsOn = !v.headlightsOn;
@@ -1158,7 +1264,16 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         const float direction = v.isReversing ? -1.0f : 1.0f;
         v.velocity = {std::sin(v.yawRad) * speedMps * direction, 0.0f,
                       std::cos(v.yawRad) * speedMps * direction};
+        const Vec3 previousPosition = v.position;
         v.position = v.position + v.velocity * dt;
+        v.position.y = worldGroundHeight(v.position);
+        const VehicleSpec& spec = catalog_[static_cast<size_t>(v.specIndex)];
+        if (overlapsBuilding(staticMeshes_, v.position,
+                             spec.dimensions.x * 0.5f, spec.dimensions.z * 0.5f)) {
+            v.position = previousPosition;
+            v.speedKmh = 0.0f;
+            v.velocity = {};
+        }
         v.wheelSpinRad += (speedMps / 0.34f) * dt;
 
         if (v.isPlayerControlled) {
@@ -1478,7 +1593,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         outBoxes.push_back(std::move(box));
     }
 
-    // 6. Main Character: Lucia 4K (loads lucia.glb automatically; clean non-T-pose Lucia fallback if missing)
+    // 6. Main character model slot plus a procedural fallback when no optional model is found.
     if (player_.activeVehicleIndex < 0) {
         const float cy = std::cos(player_.yawRad);
         const float sy = std::sin(player_.yawRad);
@@ -1489,7 +1604,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                 player_.position.z - local.x * sy + local.z * cy
             };
         };
-        // Full-height 1.80m GLB anchor for Lucia 4K (used when lucia.glb is present in assets/)
+        // Full-height 1.80m GLB anchor for an optional character asset.
         RenderBoxInstance luciaModelSlot{player_.position + Vec3{0.0f, 0.90f, 0.0f}, {0.58f, 1.80f, 0.44f},
                                          player_.yawRad, {1.0f, 1.0f, 1.0f}, 0.55f, 0.0f, 0.0f, 0.0f,
                                          MaterialType4K::SkinFabric4K, 0.0f};
@@ -1498,7 +1613,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         luciaModelSlot.mainCharacter = true;
         outBoxes.push_back(std::move(luciaModelSlot));
 
-        // Clean articulated non-T-pose Lucia torso (hidden automatically when lucia.glb is present)
+        // Articulated fallback parts are hidden when a character GLB is available.
         RenderBoxInstance luciaTorso{playerToWorld({0.0f, 1.16f, 0.0f}), {0.34f, 0.52f, 0.22f},
                                      player_.yawRad, {0.92f, 0.26f, 0.42f}, 0.55f, 0.0f, 0.0f, 0.0f,
                                      MaterialType4K::SkinFabric4K, 0.0f};

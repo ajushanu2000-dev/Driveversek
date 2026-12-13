@@ -100,14 +100,18 @@ void main() {
     float packed = pc.camXZSunMat.w;
     int matType = int(floor(packed + 0.001));
     float clearcoat = clamp((packed - float(matType)) * 2.0, 0.0, 1.0);
+    float sourceRoughness = pc.albedoRoughness.a;
 
     float micro = noise3D(fragWorldPos * 14.0);
     float fine = noise3D(fragWorldPos * 42.0);
     if (matType == 0) {
+        float ice = 1.0 - smoothstep(0.06, 0.16, sourceRoughness);
         float asphaltGrain = noise3D(fragWorldPos * 96.0);
         albedo *= mix(0.90, 1.10, asphaltGrain) * mix(0.97, 1.03, micro);
-        roughness = clamp(min(roughness, 0.24) + (fine - 0.5) * 0.045, 0.12, 0.28);
-        metallic = max(metallic, 0.12);
+        albedo = mix(albedo, vec3(0.12, 0.22, 0.29), ice * 0.42);
+        roughness = mix(clamp(min(roughness, 0.24) + (fine - 0.5) * 0.045,
+                              0.12, 0.28), 0.075, ice);
+        metallic = mix(max(metallic, 0.12), 0.46, ice);
         N = safeNormalize(N + vec3(asphaltGrain - 0.5, 0.0, micro - 0.5) * 0.025, N);
     } else if (matType == 1) {
         vec2 facadePosition;
@@ -156,6 +160,13 @@ void main() {
         float tread = sin(fragWorldPos.y * 45.0 + fragWorldPos.z * 45.0) * 0.5 + 0.5;
         albedo *= mix(0.78, 1.10, tread);
         roughness = 0.72;
+    } else if (matType == 10) {
+        float ripple = noise3D(vec3(fragWorldPos.x * 0.35,
+                                    pc.metallicEmissiveWindTime.w * 0.05,
+                                    fragWorldPos.z * 0.35));
+        albedo *= mix(0.82, 1.18, ripple);
+        roughness = 0.11;
+        metallic = 0.42;
     }
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -179,12 +190,16 @@ void main() {
     float hemi = N.y * 0.5 + 0.5;
     vec3 groundColor = vec3(0.42, 0.40, 0.36) * 0.62;
     vec3 ambient = mix(groundColor, skyColor, hemi) * albedo;
+    if (matType == 4) {
+        float daytimeFill = clamp((sunIntensity - 1.45) / 0.95, 0.0, 1.0);
+        ambient *= mix(1.05, 1.45, daytimeFill);
+    }
     vec3 skyRefl = skyColor * fresnelSchlick(NdotV, F0) * (1.0 - roughness) * 0.55;
 
     vec3 hdrColor = ambient + direct + skyRefl + materialEmission;
 
     float dist = length(camPos - fragWorldPos);
-    float fogFactor = clamp((dist - 220.0) / 1050.0, 0.0, 0.55);
+    float fogFactor = clamp((dist - 220.0) / 1050.0, 0.0, 0.55) * 0.30;
     vec3 fogColor = vec3(0.56, 0.74, 0.94);
     hdrColor = mix(hdrColor, fogColor, fogFactor);
 

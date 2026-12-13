@@ -12,6 +12,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -67,12 +68,29 @@ public final class MainActivity extends NativeActivity {
         super.onCreate(savedInstanceState);
         try {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            requestHighRefreshRate();
             hideSystemBars();
             hudView = new HudView();
             hudHandler.post(hudRefresh);
         } catch (Throwable ignored) {
             hudView = null;
         }
+    }
+
+    private void requestHighRefreshRate() {
+        Display display = getWindowManager().getDefaultDisplay();
+        if (display == null) return;
+        Display.Mode fastestMode = null;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (fastestMode == null || mode.getRefreshRate() > fastestMode.getRefreshRate()) {
+                fastestMode = mode;
+            }
+        }
+        if (fastestMode == null) return;
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.preferredDisplayModeId = fastestMode.getModeId();
+        attributes.preferredRefreshRate = 120.0f;
+        getWindow().setAttributes(attributes);
     }
 
     @Override
@@ -150,12 +168,13 @@ public final class MainActivity extends NativeActivity {
 
     private void updateHud(boolean driving, int speedKmh, int fuelPercent,
                            float steeringAngleDegrees, String gear, long cashInr,
+                           float fps,
                            boolean nearCar, boolean nearLift, boolean lightsOn,
                            boolean phoneOpen, int phonePage, String primary,
                            String secondary, String tertiary, String status) {
         try {
             HudState next = new HudState(driving, speedKmh, fuelPercent,
-                    steeringAngleDegrees, gear, cashInr,
+                    fps, steeringAngleDegrees, gear, cashInr,
                     nearCar, nearLift, lightsOn, phoneOpen, phonePage,
                     primary, secondary, tertiary, status);
             HudView view = hudView;
@@ -242,16 +261,17 @@ public final class MainActivity extends NativeActivity {
             }
 
             if (current.driving) {
-                float pillW = width * 0.59f;
+                drawCashAndFps(canvas, current, width, height, shortSide, baseTextSize);
+                float pillW = width * 0.40f;
                 float pillH = height * 0.098f;
-                float pillX = width * 0.50f;
+                float pillX = width * 0.46f;
                 float pillY = height * 0.91f;
                 drawGlassCard(canvas, pillX, pillY, pillW, pillH, shortSide * 0.032f,
                         Color.argb(0xCC, 0x0B, 0x13, 0x26),
                         Color.argb(0xC0, 0x11, 0x1D, 0x35),
                         Color.argb(0x66, 0x38, 0xBD, 0xF8));
 
-                float badgeX = pillX - pillW * 0.03f;
+                float badgeX = pillX;
                 drawGlassCard(canvas, badgeX, pillY, pillW * 0.12f, pillH * 0.68f, shortSide * 0.018f,
                         Color.argb(0xD8, 0x02, 0x84, 0xC7),
                         Color.argb(0xD8, 0x03, 0x69, 0xA1),
@@ -259,7 +279,7 @@ public final class MainActivity extends NativeActivity {
 
                 text.setTextSize(baseTextSize * 1.12f);
                 text.setColor(Color.WHITE);
-                label(canvas, current.speedKmh + " KM/H", pillX - pillW * 0.28f, pillY, text);
+                label(canvas, current.speedKmh + " KM/H", pillX - pillW * 0.32f, pillY, text);
 
                 text.setTextSize(baseTextSize * 1.05f);
                 label(canvas, current.gear == null ? "G1" : current.gear, badgeX, pillY, text);
@@ -267,7 +287,7 @@ public final class MainActivity extends NativeActivity {
                 text.setTextSize(baseTextSize * 0.96f);
                 text.setColor(Color.rgb(0x6E, 0xE7, 0xB7));
                 label(canvas, "FUEL " + current.fuelPercent + "%",
-                        pillX + pillW * 0.27f, pillY, text);
+                        pillX + pillW * 0.32f, pillY, text);
                 text.setColor(Color.WHITE);
                 text.setTextSize(baseTextSize);
 
@@ -300,16 +320,7 @@ public final class MainActivity extends NativeActivity {
                 }
                 text.setTextSize(baseTextSize);
             } else {
-                drawGlassCard(canvas, width * 0.145f, height * 0.075f,
-                        width * 0.24f, height * 0.092f, shortSide * 0.032f,
-                        Color.argb(0xCC, 0x0B, 0x13, 0x26),
-                        Color.argb(0xBF, 0x13, 0x22, 0x3A),
-                        Color.argb(0x66, 0x34, 0xD3, 0x99));
-                text.setColor(Color.rgb(0x6E, 0xE7, 0xB7));
-                text.setTextSize(baseTextSize * 1.02f);
-                label(canvas, formatCash(current.cashInr), width * 0.145f, height * 0.075f, text);
-                text.setColor(Color.WHITE);
-                text.setTextSize(baseTextSize);
+                drawCashAndFps(canvas, current, width, height, shortSide, baseTextSize);
 
                 drawPhoneButton(canvas, width * 0.95f, height * 0.075f, shortSide);
                 drawJoystick(canvas, width, height, shortSide, "MOVE");
@@ -336,6 +347,30 @@ public final class MainActivity extends NativeActivity {
                 }
                 text.setTextSize(baseTextSize);
             }
+        }
+
+        private void drawCashAndFps(Canvas canvas, HudState current, float width, float height,
+                                    float shortSide, float baseTextSize) {
+            drawGlassCard(canvas, width * 0.145f, height * 0.075f,
+                    width * 0.24f, height * 0.092f, shortSide * 0.032f,
+                    Color.argb(0xCC, 0x0B, 0x13, 0x26),
+                    Color.argb(0xBF, 0x13, 0x22, 0x3A),
+                    Color.argb(0x66, 0x34, 0xD3, 0x99));
+            text.setColor(Color.rgb(0x6E, 0xE7, 0xB7));
+            text.setTextSize(baseTextSize * 0.94f);
+            label(canvas, formatCash(current.cashInr), width * 0.145f, height * 0.075f, text);
+
+            drawGlassCard(canvas, width * 0.345f, height * 0.075f,
+                    width * 0.12f, height * 0.078f, shortSide * 0.026f,
+                    Color.argb(0xCC, 0x0B, 0x13, 0x26),
+                    Color.argb(0xBF, 0x13, 0x22, 0x3A),
+                    Color.argb(0x66, 0x38, 0xBD, 0xF8));
+            text.setColor(Color.rgb(0x7D, 0xD3, 0xFC));
+            text.setTextSize(baseTextSize * 0.78f);
+            label(canvas, String.format(Locale.US, "%.0f FPS", current.fps),
+                    width * 0.345f, height * 0.075f, text);
+            text.setColor(Color.WHITE);
+            text.setTextSize(baseTextSize);
         }
 
         private void drawSteeringWheel(Canvas canvas, float width, float height,
@@ -631,6 +666,7 @@ public final class MainActivity extends NativeActivity {
         final boolean driving;
         final int speedKmh;
         final int fuelPercent;
+        final float fps;
         final float steeringAngleDegrees;
         final String gear;
         final long cashInr;
@@ -644,7 +680,7 @@ public final class MainActivity extends NativeActivity {
         final String tertiary;
         final String status;
 
-        HudState(boolean driving, int speedKmh, int fuelPercent,
+        HudState(boolean driving, int speedKmh, int fuelPercent, float fps,
                  float steeringAngleDegrees, String gear, long cashInr,
                  boolean nearCar, boolean nearLift, boolean lightsOn,
                  boolean phoneOpen, int phonePage, String primary, String secondary,
@@ -652,6 +688,7 @@ public final class MainActivity extends NativeActivity {
             this.driving = driving;
             this.speedKmh = speedKmh;
             this.fuelPercent = fuelPercent;
+            this.fps = fps;
             this.steeringAngleDegrees = steeringAngleDegrees;
             this.gear = gear;
             this.cashInr = cashInr;
@@ -667,7 +704,8 @@ public final class MainActivity extends NativeActivity {
         }
 
         static HudState empty() {
-            return new HudState(false, 0, 0, 0.0f, "G1", 2500000L, false, false, false,
+            return new HudState(false, 0, 0, 0.0f, 0.0f, "G1", 2500000L,
+                    false, false, false,
                     false, 0, "", "", "", "");
         }
 
@@ -677,6 +715,7 @@ public final class MainActivity extends NativeActivity {
             HudState value = (HudState) other;
             return driving == value.driving && speedKmh == value.speedKmh
                     && fuelPercent == value.fuelPercent
+                    && Float.compare(fps, value.fps) == 0
                     && Float.compare(steeringAngleDegrees, value.steeringAngleDegrees) == 0
                     && cashInr == value.cashInr && nearCar == value.nearCar
                     && nearLift == value.nearLift && lightsOn == value.lightsOn

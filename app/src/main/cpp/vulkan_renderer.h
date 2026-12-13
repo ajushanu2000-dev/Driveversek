@@ -16,7 +16,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -53,7 +52,9 @@ public:
     ~VulkanRenderer();
 
 #ifdef __ANDROID__
-    bool initialize(ANativeWindow* window, AAssetManager* assetManager);
+    bool initialize(ANativeWindow* window, AAssetManager* assetManager,
+                    const DriveVerseGame& game);
+    void prepareFrameAssets(const DriveVerseGame& game);
     void renderFrame(const DriveVerseGame& game, float elapsedTime,
                      const MobilePhoneUiState& phoneUi);
     void shutdown();
@@ -115,9 +116,9 @@ private:
     std::vector<VkImageView> swapchainImageViews_;
     std::vector<VkFramebuffer> framebuffers_;
 
-    VkImage depthImage_ = VK_NULL_HANDLE;
-    VkDeviceMemory depthMemory_ = VK_NULL_HANDLE;
-    VkImageView depthImageView_ = VK_NULL_HANDLE;
+    std::vector<VkImage> depthImages_;
+    std::vector<VkDeviceMemory> depthMemories_;
+    std::vector<VkImageView> depthImageViews_;
 
     VkRenderPass renderPass_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
@@ -131,9 +132,14 @@ private:
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> commandBuffers_;
-    VkSemaphore imageAvailableSem_ = VK_NULL_HANDLE;
-    VkSemaphore renderFinishedSem_ = VK_NULL_HANDLE;
-    VkFence inFlightFence_ = VK_NULL_HANDLE;
+    static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
+    std::array<VkSemaphore, MAX_FRAMES_IN_FLIGHT> imageAvailableSems_{};
+    std::array<VkSemaphore, MAX_FRAMES_IN_FLIGHT> renderFinishedSems_{};
+    std::array<VkFence, MAX_FRAMES_IN_FLIGHT> inFlightFences_{};
+    std::vector<VkFence> imagesInFlight_;
+    uint32_t currentFrame_ = 0;
+    bool samplerAnisotropySupported_ = false;
+    float samplerAnisotropyLimit_ = 1.0f;
 
     VkBuffer cubeVertexBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory cubeVertexMemory_ = VK_NULL_HANDLE;
@@ -152,6 +158,7 @@ private:
     uint32_t hudPhoneAccentVertexCount_ = 0;
     uint32_t hudPhoneLabelVertexCount_ = 0;
     AAssetManager* assetManager_ = nullptr;
+    std::string mainCharacterAsset_;
     uint64_t frameNumber_ = 0;
     std::unordered_map<std::string, bool> glbAssetAvailable_;
     std::unordered_set<std::string> failedGlbAssets_;
@@ -159,7 +166,7 @@ private:
 
     uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const;
     VkShaderModule loadShaderAsset(AAssetManager* mgr, const char* path) const;
-    bool createDepthResources();
+    bool createDepthResources(size_t imageIndex);
     bool createCubeVertexBuffer();
     bool createHudVertexBuffer();
     bool updateHudVertexBuffer(const DriveVerseGame& game, const MobilePhoneUiState& phoneUi);
@@ -167,6 +174,8 @@ private:
     bool createTextureResources();
     bool createHostBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
                           VkBuffer& buffer, VkDeviceMemory& memory);
+    bool createDeviceBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
+                            VkBuffer& buffer, VkDeviceMemory& memory);
     bool createTexture(const std::vector<uint8_t>& rgba, uint32_t width, uint32_t height,
                        GltfTextureResource& texture);
     VkDescriptorSet createTextureDescriptor(VkImageView view);

@@ -55,9 +55,13 @@ int main() {
     assert(zones.count("PetrolStation") > 0);
     bool hasContinuousTerrain = false;
     bool hasWetAvenues = true;
+    bool hasIcyMainRoad = false;
     bool hasRaisedRoadLines = true;
     bool hasRaisedSidewalks = true;
     bool hasBuildingGlb = true;
+    bool hasCastleRiver = false;
+    bool hasCastleBridgeDeck = false;
+    bool hasBridgeRamp = false;
     size_t sidewalkCount = 0;
     for (const StaticMesh& mesh : game.staticMeshes()) {
         if (mesh.name == "City_Continuous_Terrain") {
@@ -65,8 +69,13 @@ int main() {
                                    mesh.scale.x >= 3000.0f && mesh.scale.z >= 3000.0f;
         }
         if (mesh.name.find("Avenue_") == 0) {
-            hasWetAvenues = hasWetAvenues && mesh.position.y == 0.0f &&
-                            mesh.roughness == 0.22f && mesh.metallic == 0.15f;
+            const bool mainRoad = mesh.name == "Avenue_NS_3" || mesh.name == "Avenue_EW_3";
+            if (mainRoad) {
+                hasIcyMainRoad = mesh.roughness <= 0.08f && mesh.metallic >= 0.45f;
+            } else {
+                hasWetAvenues = hasWetAvenues && mesh.roughness == 0.22f &&
+                                mesh.metallic == 0.15f;
+            }
         }
         if (mesh.name.find("YellowLine_") == 0) {
             hasRaisedRoadLines = hasRaisedRoadLines && mesh.position.y == 0.04f;
@@ -79,10 +88,42 @@ int main() {
             hasBuildingGlb = hasBuildingGlb && mesh.assetModelInstance &&
                              mesh.assetFile == "ny_blvd_city.glb";
         }
+        if (mesh.name == "CastleRiver") {
+            hasCastleRiver = mesh.kind == MeshKind::River &&
+                             mesh.materialType == MaterialType4K::RiverWater4K;
+        }
+        if (mesh.name == "DirtBridge_Deck") {
+            hasCastleBridgeDeck = mesh.position.x == 125.0f &&
+                                  mesh.position.y > 1.0f && mesh.scale.x >= 80.0f;
+        }
+        if (mesh.name == "DirtBridge_WestRamp_1") {
+            hasBridgeRamp = mesh.position.y < 0.2f && mesh.scale.x < 3.0f;
+        }
     }
     assert(hasContinuousTerrain);
-    assert(hasWetAvenues && hasRaisedRoadLines && hasRaisedSidewalks && hasBuildingGlb);
+    assert(hasWetAvenues && hasIcyMainRoad && hasRaisedRoadLines &&
+           hasRaisedSidewalks && hasBuildingGlb);
+    assert(hasCastleRiver && hasCastleBridgeDeck && hasBridgeRamp);
+    assert(std::fabs(game.player().position.x) < 0.01f &&
+           std::fabs(game.player().position.z) < 0.01f);
+    assert(std::fabs(game.vehicles()[0].position.x) < 0.01f &&
+           std::fabs(game.vehicles()[0].position.z - 4.0f) < 0.01f);
     assert(sidewalkCount >= 20);
+
+    DriveVerseGame bridgeGame;
+    bridgeGame.playerMutable().position = {79.9f, 0.0f, 0.0f};
+    bridgeGame.playerMutable().yawRad = 1.5707963f;
+    InputState driveAcrossBridge{};
+    driveAcrossBridge.moveForward = 1.0f;
+    bridgeGame.update(0.05f, driveAcrossBridge);
+    assert(bridgeGame.player().position.y > 1.9f);
+
+    DriveVerseGame buildingCollisionGame;
+    buildingCollisionGame.playerMutable().position = {38.0f, 0.0f, 24.9f};
+    InputState walkIntoBuilding{};
+    walkIntoBuilding.moveForward = 1.0f;
+    buildingCollisionGame.update(0.05f, walkIntoBuilding);
+    assert(buildingCollisionGame.player().position.z <= 24.9f);
 
     // 4. Verify 130,000+ 10-year stock market data points + buy/sell trading
     assert(game.totalStockHistoryDataPoints() >= 130000);

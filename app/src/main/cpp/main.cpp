@@ -36,6 +36,7 @@ struct EngineAppState {
     float joystickY = 0.0f;
     float steeringAngleDegrees = 0.0f;
     float steeringTargetDegrees = 0.0f;
+    float fps = 0.0f;
     int32_t screenW = 1280;
     int32_t screenH = 720;
 };
@@ -376,6 +377,7 @@ void publishHudState(const EngineAppState& state) {
                         activeVehicle >= 0 ? JNI_TRUE : JNI_FALSE,
                         static_cast<jint>(speedKmh), static_cast<jint>(fuelPercent),
                         static_cast<jfloat>(state.steeringAngleDegrees), javaGear, cash,
+                        static_cast<jfloat>(state.fps),
                         nearCar ? JNI_TRUE : JNI_FALSE,
                         nearLift ? JNI_TRUE : JNI_FALSE,
                         lightsOn ? JNI_TRUE : JNI_FALSE,
@@ -558,7 +560,8 @@ void handleAppCmd(android_app* app, int32_t cmd) {
             if (app->window) {
                 state->screenW = ANativeWindow_getWidth(app->window);
                 state->screenH = ANativeWindow_getHeight(app->window);
-                if (state->renderer.initialize(app->window, app->activity->assetManager)) {
+                if (state->renderer.initialize(app->window, app->activity->assetManager,
+                                               state->game)) {
                     state->active = true;
                     if (!state->audio.initialize()) {
                         DV_LOGI("Procedural audio unavailable; continuing without sound");
@@ -600,7 +603,7 @@ Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activi
     jclass activityClass = env->GetObjectClass(activity);
     if (activityClass == nullptr) return JNI_FALSE;
     jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
-        "(ZIIFLjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(ZIIFLjava/lang/String;JFZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     env->DeleteLocalRef(activityClass);
     if (updateMethod == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
@@ -641,6 +644,7 @@ void android_main(struct android_app* app) {
     app->onInputEvent = handleInputEvent;
 
     auto prevTime = std::chrono::steady_clock::now();
+    auto nextHudUpdate = prevTime;
     float elapsed = 0.0f;
 
     while (true) {
@@ -659,8 +663,11 @@ void android_main(struct android_app* app) {
         if (state.active) {
             drainHudTouchEvents(state);
             auto now = std::chrono::steady_clock::now();
-            float dt = std::chrono::duration<float>(now - prevTime).count();
+            const double rawDt = std::chrono::duration<double>(now - prevTime).count();
             prevTime = now;
+            const float dt = static_cast<float>(std::clamp(rawDt, 0.001, 0.05));
+            const float frameRate = static_cast<float>(1.0 / std::max(0.001, rawDt));
+            state.fps = state.fps > 0.0f ? state.fps * 0.90f + frameRate * 0.10f : frameRate;
             elapsed += dt;
             if (state.game.player().activeVehicleIndex < 0) {
                 state.steeringTargetDegrees = 0.0f;
@@ -692,7 +699,11 @@ void android_main(struct android_app* app) {
             state.input.lookDeltaX = 0.0f;
             state.input.lookDeltaY = 0.0f;
 
-            publishHudState(state);
+            if (now >= nextHudUpdate) {
+                publishHudState(state);
+                nextHudUpdate = now + std::chrono::milliseconds(33);
+            }
+            state.renderer.prepareFrameAssets(state.game);
             state.renderer.renderFrame(state.game, elapsed, state.phoneUi);
         }
     }
