@@ -9,12 +9,16 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -79,18 +83,38 @@ public final class MainActivity extends NativeActivity {
 
     private void requestHighRefreshRate() {
         Display display = getWindowManager().getDefaultDisplay();
-        if (display == null) return;
-        Display.Mode fastestMode = null;
-        for (Display.Mode mode : display.getSupportedModes()) {
-            if (fastestMode == null || mode.getRefreshRate() > fastestMode.getRefreshRate()) {
-                fastestMode = mode;
+        if (display != null) {
+            Display.Mode fastestMode = null;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (fastestMode == null || mode.getRefreshRate() > fastestMode.getRefreshRate()) {
+                    fastestMode = mode;
+                }
+            }
+            if (fastestMode != null) {
+                WindowManager.LayoutParams attributes = getWindow().getAttributes();
+                attributes.preferredDisplayModeId = fastestMode.getModeId();
+                attributes.preferredRefreshRate = 120.0f;
+                getWindow().setAttributes(attributes);
             }
         }
-        if (fastestMode == null) return;
-        WindowManager.LayoutParams attributes = getWindow().getAttributes();
-        attributes.preferredDisplayModeId = fastestMode.getModeId();
-        attributes.preferredRefreshRate = 120.0f;
-        getWindow().setAttributes(attributes);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().getDecorView().post(this::requestSurfaceFrameRate);
+        }
+    }
+
+    private void requestSurfaceFrameRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        SurfaceControl rootSurfaceControl = getWindow().getDecorView().getRootSurfaceControl();
+        if (rootSurfaceControl == null || !rootSurfaceControl.isValid()) {
+            Log.w("DriveVerse", "Unable to request 120 Hz: root surface is unavailable");
+            return;
+        }
+        Surface surface = new Surface(rootSurfaceControl);
+        try {
+            surface.setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        } finally {
+            surface.release();
+        }
     }
 
     @Override
@@ -99,6 +123,7 @@ public final class MainActivity extends NativeActivity {
         if (hasFocus && !destroyed) {
             hideSystemBars();
             showHudPopupIfNeeded();
+            requestSurfaceFrameRate();
         }
     }
 

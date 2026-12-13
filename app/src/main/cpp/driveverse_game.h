@@ -104,7 +104,8 @@ enum class MaterialType4K : uint8_t {
     ChromeMetal4K = 7,
     RubberTire4K = 8,
     SkinFabric4K = 9,
-    RiverWater4K = 10
+    RiverWater4K = 10,
+    Sand4K = 11
 };
 
 // ============================================================================
@@ -118,6 +119,8 @@ enum class MeshKind : uint8_t {
     Landmark,
     Bridge,
     River,
+    Ground,
+    Sand,
     VoxelTower,
     Cathedral,
     StadiumWall,

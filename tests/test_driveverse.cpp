@@ -55,27 +55,98 @@ int main() {
     assert(zones.count("PetrolStation") > 0);
     bool hasContinuousTerrain = false;
     bool hasWetAvenues = true;
-    bool hasIcyMainRoad = false;
     bool hasRaisedRoadLines = true;
     bool hasRaisedSidewalks = true;
     bool hasBuildingGlb = true;
     bool hasCastleRiver = false;
     bool hasCastleBridgeDeck = false;
     bool hasBridgeRamp = false;
+    bool hasGoldenBeach = false;
+    bool hasNorthOcean = false;
+    bool hasIslandOcean = false;
+    bool hasIslandBridge = false;
+    bool hasPuddle = false;
+    bool hasAllLandmarkPositions = true;
+    bool hasMinecraftDestination = false;
+    bool hasIslandDestination = false;
+    size_t landmarkCount = 0;
+    size_t skyscraperCount = 0;
+    size_t northBridgeDeckCount = 0;
+    size_t islandBridgeDeckCount = 0;
     size_t sidewalkCount = 0;
     for (const StaticMesh& mesh : game.staticMeshes()) {
         if (mesh.name == "City_Continuous_Terrain") {
-            hasContinuousTerrain = mesh.position.y == -0.15f && mesh.scale.y == 0.10f &&
+            hasContinuousTerrain = mesh.kind == MeshKind::Ground &&
+                                   mesh.position.y == -0.85f && mesh.scale.y == 1.60f &&
+                                   mesh.albedo.x < 0.15f && mesh.albedo.y < 0.16f &&
                                    mesh.scale.x >= 3000.0f && mesh.scale.z >= 3000.0f;
         }
+        if (mesh.name == "Vice_Ocean_Golden_Beach") {
+            hasGoldenBeach = mesh.kind == MeshKind::Sand &&
+                             mesh.materialType == MaterialType4K::Sand4K &&
+                             mesh.position.x == 0.0f && mesh.position.y == -0.10f &&
+                             mesh.position.z == 320.0f && mesh.albedo.x > mesh.albedo.z;
+        }
+        if (mesh.name == "NorthBridge_Ocean") {
+            hasNorthOcean = mesh.kind == MeshKind::River &&
+                            mesh.materialType == MaterialType4K::RiverWater4K &&
+                            mesh.scale.y > 0.0f && mesh.scale.z >= 1000.0f;
+        }
+        if (mesh.name == "Island_Bridge_Ocean") {
+            hasIslandOcean = mesh.kind == MeshKind::River &&
+                             mesh.materialType == MaterialType4K::RiverWater4K &&
+                             mesh.position.x == -375.0f && mesh.scale.x == 360.0f;
+        }
         if (mesh.name.find("Avenue_") == 0) {
-            const bool mainRoad = mesh.name == "Avenue_NS_3" || mesh.name == "Avenue_EW_3";
-            if (mainRoad) {
-                hasIcyMainRoad = mesh.roughness <= 0.08f && mesh.metallic >= 0.45f;
-            } else {
-                hasWetAvenues = hasWetAvenues && mesh.roughness == 0.22f &&
-                                mesh.metallic == 0.15f;
-            }
+            hasWetAvenues = hasWetAvenues && mesh.roughness == 0.24f &&
+                            mesh.metallic == 0.38f;
+        }
+        if (mesh.name.find("RoadPuddle_") == 0) {
+            hasPuddle = mesh.roughness <= 0.08f && mesh.metallic >= 0.5f;
+        }
+        if (mesh.name.find("NorthBridge_Deck_") == 0 ||
+            mesh.name.find("IslandBridge_Deck_") == 0 ||
+            mesh.name == "East_Tunnel_Road" ||
+            mesh.name == "New_Street_Boulevard" ||
+            mesh.name == "Vice_Beachfront_Promenade" ||
+            mesh.name == "NY_Boulevard_Strip" ||
+            mesh.name == "SouthTunnel_Road") {
+            hasWetAvenues = hasWetAvenues && mesh.roughness == 0.24f &&
+                            mesh.metallic == 0.38f;
+        }
+        if (mesh.name.find("NorthBridge_Deck_") == 0) ++northBridgeDeckCount;
+        if (mesh.name.find("IslandBridge_Deck_") == 0) {
+            hasIslandBridge = mesh.position.y == 0.04f && mesh.scale.x == 50.0f;
+            ++islandBridgeDeckCount;
+        }
+        if (mesh.name == "Main_Town_Diner") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == -18.0f && mesh.position.z == 35.0f;
+        } else if (mesh.name == "PetrolStation_Canopy") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == 31.8f && mesh.position.z == -31.2f;
+        } else if (mesh.name == "City_Stadium_Landmark") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == 70.0f && mesh.position.z == 0.0f;
+        } else if (mesh.name == "City_Market_Shops") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == -70.0f && mesh.position.z == 0.0f;
+        } else if (mesh.name == "East_Tunnel_Entrance") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == 195.0f && mesh.position.z == 0.0f;
+        } else if (mesh.name == "New_Street_Boulevard") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == 355.0f && mesh.position.z == 0.0f;
+        } else if (mesh.name == "Vice_Beachfront_Promenade") {
+            ++landmarkCount;
+            hasAllLandmarkPositions = hasAllLandmarkPositions &&
+                mesh.position.x == 0.0f && mesh.position.z == 225.0f;
         }
         if (mesh.name.find("YellowLine_") == 0) {
             hasRaisedRoadLines = hasRaisedRoadLines && mesh.position.y == 0.04f;
@@ -87,6 +158,15 @@ int main() {
         if (mesh.name.find("Skyscraper_") == 0) {
             hasBuildingGlb = hasBuildingGlb && mesh.assetModelInstance &&
                              mesh.assetFile == "ny_blvd_city.glb";
+            if (mesh.name.find("SkyscraperSpire_") != 0) ++skyscraperCount;
+        }
+        if (mesh.name == "MinecraftCity_Model") {
+            hasMinecraftDestination = mesh.position.x == 0.0f &&
+                                      mesh.position.z == -1220.0f;
+        }
+        if (mesh.name == "Island_Beach") {
+            hasIslandDestination = mesh.position.x == -525.0f &&
+                                   mesh.position.z == 0.0f;
         }
         if (mesh.name == "CastleRiver") {
             hasCastleRiver = mesh.kind == MeshKind::River &&
@@ -101,9 +181,17 @@ int main() {
         }
     }
     assert(hasContinuousTerrain);
-    assert(hasWetAvenues && hasIcyMainRoad && hasRaisedRoadLines &&
-           hasRaisedSidewalks && hasBuildingGlb);
+    assert(hasWetAvenues);
+    assert(hasPuddle);
+    assert(hasRaisedRoadLines);
+    assert(hasRaisedSidewalks);
+    assert(hasBuildingGlb);
     assert(hasCastleRiver && hasCastleBridgeDeck && hasBridgeRamp);
+    assert(hasGoldenBeach && hasNorthOcean && hasIslandOcean && hasIslandBridge &&
+           hasAllLandmarkPositions);
+    assert(hasMinecraftDestination && hasIslandDestination && landmarkCount == 7);
+    assert(skyscraperCount >= 25);
+    assert(northBridgeDeckCount == 20 && islandBridgeDeckCount == 6);
     assert(std::fabs(game.player().position.x) < 0.01f &&
            std::fabs(game.player().position.z) < 0.01f);
     assert(std::fabs(game.vehicles()[0].position.x) < 0.01f &&
@@ -213,7 +301,7 @@ int main() {
     const float expectedCameraX = chaseVehicle.position.x - std::sin(chaseVehicle.yawRad) * 6.8f;
     const float expectedCameraZ = chaseVehicle.position.z - std::cos(chaseVehicle.yawRad) * 6.8f;
     assert(std::fabs(chasePosition.x - expectedCameraX) < 0.01f);
-    assert(std::fabs(chasePosition.y - 2.5f) < 0.01f);
+    assert(std::fabs(chasePosition.y - 2.45f) < 0.01f);
     assert(std::fabs(chasePosition.z - expectedCameraZ) < 0.01f);
     const float cameraXBeforeFollow = chasePosition.x;
     chaseVehicle.position.x += 10.0f;

@@ -167,6 +167,14 @@ void main() {
         albedo *= mix(0.82, 1.18, ripple);
         roughness = 0.11;
         metallic = 0.42;
+    } else if (matType == 11) {
+        float sandGrain = noise3D(fragWorldPos * 18.0);
+        float fineGrain = noise3D(fragWorldPos * 72.0);
+        albedo *= mix(0.88, 1.08, sandGrain) * mix(0.96, 1.04, fineGrain);
+        roughness = clamp(max(roughness, 0.78), 0.78, 1.0);
+        metallic = min(metallic, 0.02);
+        N = safeNormalize(N + vec3(sandGrain - 0.5, fineGrain - 0.5,
+                                   sandGrain - 0.5) * 0.045, N);
     }
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);

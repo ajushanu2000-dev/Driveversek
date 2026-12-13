@@ -518,18 +518,63 @@ bool collectGltfPrimitives(const tinygltf::Model& model,
     return true;
 }
 
-bool isVehicleVisible(const Mat4& viewProjection, const Vec3& position,
-                      const Vec3& cameraPosition, float boundsRadius) {
-    if (length(position - cameraPosition) > 1400.0f + boundsRadius) return false;
-    const float clipX = viewProjection.m[0] * position.x + viewProjection.m[4] * position.y +
-                        viewProjection.m[8] * position.z + viewProjection.m[12];
-    const float clipY = viewProjection.m[1] * position.x + viewProjection.m[5] * position.y +
-                        viewProjection.m[9] * position.z + viewProjection.m[13];
-    const float clipW = viewProjection.m[3] * position.x + viewProjection.m[7] * position.y +
-                        viewProjection.m[11] * position.z + viewProjection.m[15];
-    if (clipW <= -boundsRadius) return false;
-    const float margin = clipW * 1.15f + boundsRadius;
-    return std::abs(clipX) <= margin && std::abs(clipY) <= margin;
+struct FrustumPlane {
+    float x;
+    float y;
+    float z;
+    float distance;
+};
+
+struct CameraFrustum {
+    std::array<FrustumPlane, 6> planes;
+};
+
+CameraFrustum extractCameraFrustum(const Mat4& viewProjection) {
+    const std::array<std::array<float, 4>, 4> rows{{
+        {{viewProjection.m[0], viewProjection.m[4], viewProjection.m[8], viewProjection.m[12]}},
+        {{viewProjection.m[1], viewProjection.m[5], viewProjection.m[9], viewProjection.m[13]}},
+        {{viewProjection.m[2], viewProjection.m[6], viewProjection.m[10], viewProjection.m[14]}},
+        {{viewProjection.m[3], viewProjection.m[7], viewProjection.m[11], viewProjection.m[15]}}
+    }};
+    const std::array<std::array<float, 4>, 6> equations{{
+        {{rows[3][0] + rows[0][0], rows[3][1] + rows[0][1],
+          rows[3][2] + rows[0][2], rows[3][3] + rows[0][3]}},
+        {{rows[3][0] - rows[0][0], rows[3][1] - rows[0][1],
+          rows[3][2] - rows[0][2], rows[3][3] - rows[0][3]}},
+        {{rows[3][0] + rows[1][0], rows[3][1] + rows[1][1],
+          rows[3][2] + rows[1][2], rows[3][3] + rows[1][3]}},
+        {{rows[3][0] - rows[1][0], rows[3][1] - rows[1][1],
+          rows[3][2] - rows[1][2], rows[3][3] - rows[1][3]}},
+        {{rows[2][0], rows[2][1], rows[2][2], rows[2][3]}},
+        {{rows[3][0] - rows[2][0], rows[3][1] - rows[2][1],
+          rows[3][2] - rows[2][2], rows[3][3] - rows[2][3]}}
+    }};
+
+    CameraFrustum frustum{};
+    for (size_t i = 0; i < equations.size(); ++i) {
+        const auto& equation = equations[i];
+        const float normalLength = std::sqrt(
+            equation[0] * equation[0] + equation[1] * equation[1] +
+            equation[2] * equation[2]);
+        const float inverseLength = normalLength > 1.0e-6f ? 1.0f / normalLength : 0.0f;
+        frustum.planes[i] = {equation[0] * inverseLength,
+                             equation[1] * inverseLength,
+                             equation[2] * inverseLength,
+                             equation[3] * inverseLength};
+    }
+    return frustum;
+}
+
+bool isSphereVisible(const CameraFrustum& frustum, const Vec3& position,
+                     const Vec3& cameraPosition, float boundsRadius) {
+    const float radius = std::max(0.0f, boundsRadius);
+    if (length(position - cameraPosition) > 1400.0f + radius) return false;
+    for (const FrustumPlane& plane : frustum.planes) {
+        const float signedDistance = plane.x * position.x + plane.y * position.y +
+                                     plane.z * position.z + plane.distance;
+        if (signedDistance < -radius) return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -1583,6 +1628,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
     Vec3 cameraPosition;
     game.computeCameraMatrices(aspect, view, projection, cameraPosition);
     const Mat4 viewProjection = projection * view;
+    const CameraFrustum frustum = extractCameraFrustum(viewProjection);
 
     for (const VehicleInstance& vehicle : game.vehicles()) {
         if (vehicle.specIndex < 0 ||
@@ -1591,8 +1637,8 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
         const auto available = glbAssetAvailable_.find(spec.assetFile);
         const Vec3 center = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
         if (available == glbAssetAvailable_.end() || !available->second ||
-            !isVehicleVisible(viewProjection, center, cameraPosition,
-                              length(spec.dimensions) * 0.5f) ||
+            !isSphereVisible(frustum, center, cameraPosition,
+                             length(spec.dimensions) * 0.5f) ||
             failedGlbAssets_.find(spec.assetFile) != failedGlbAssets_.end()) continue;
         auto model = gltfModels_.find(spec.assetFile);
         if (model != gltfModels_.end()) {
@@ -1613,8 +1659,8 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
         if (!box.assetModelInstance || box.assetFile.empty()) continue;
         const auto available = glbAssetAvailable_.find(box.assetFile);
         if (available == glbAssetAvailable_.end() || !available->second ||
-            !isVehicleVisible(viewProjection, box.position, cameraPosition,
-                              length(box.scale) * 0.5f) ||
+            !isSphereVisible(frustum, box.position, cameraPosition,
+                             length(box.scale) * 0.5f) ||
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
         auto model = gltfModels_.find(box.assetFile);
         if (model != gltfModels_.end()) {
@@ -1701,6 +1747,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     Vec3 camPos;
     game.computeCameraMatrices(aspect, view, proj, camPos);
     Mat4 vp = proj * view;
+    const CameraFrustum frustum = extractCameraFrustum(vp);
 
     for (const auto& box : frameInstances_) {
         if (box.vehicleProxy) continue;
@@ -1710,7 +1757,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                   failedGlbAssets_.find(box.assetFile) == failedGlbAssets_.end();
             if (glbReady) continue;
         }
-        if (!isVehicleVisible(vp, box.position, camPos, length(box.scale) * 0.5f)) continue;
+        if (!isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
         pc.mvp = vp * model;
@@ -1746,7 +1793,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
-            !isVehicleVisible(vp, box.position, camPos, length(box.scale) * 0.5f)) continue;
+            !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         const Vec3 modelScale{
             box.scale.x / model->second.targetDimensions.x,
             box.scale.y / model->second.targetDimensions.y,
@@ -1795,7 +1842,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const auto model = gltfModels_.find(spec.assetFile);
         if (model == gltfModels_.end()) continue;
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
-        if (!isVehicleVisible(vp, modelCenter, camPos, length(spec.dimensions) * 0.5f)) continue;
+        if (!isSphereVisible(frustum, modelCenter, camPos,
+                             length(spec.dimensions) * 0.5f)) continue;
         const Vec3 modelScale{
             spec.dimensions.x / model->second.targetDimensions.x,
             spec.dimensions.y / model->second.targetDimensions.y,
