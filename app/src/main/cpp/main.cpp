@@ -593,27 +593,28 @@ void handleAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activity) {
     JavaVM* vm = nullptr;
-    if (env->GetJavaVM(&vm) != JNI_OK) return;
+    if (env->GetJavaVM(&vm) != JNI_OK) return JNI_FALSE;
     jclass activityClass = env->GetObjectClass(activity);
-    if (activityClass == nullptr) return;
+    if (activityClass == nullptr) return JNI_FALSE;
     jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
         "(ZIIFLjava/lang/String;JZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     env->DeleteLocalRef(activityClass);
     if (updateMethod == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
-        return;
+        return JNI_FALSE;
     }
 
     jobject activityReference = env->NewGlobalRef(activity);
-    if (activityReference == nullptr) return;
+    if (activityReference == nullptr) return JNI_FALSE;
     std::lock_guard<std::mutex> lock(gActivityMutex);
     if (gActivity != nullptr) env->DeleteGlobalRef(gActivity);
     gJavaVm = vm;
     gActivity = activityReference;
     gUpdateHudMethod = updateMethod;
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL

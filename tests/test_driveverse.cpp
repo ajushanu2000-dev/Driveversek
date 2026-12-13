@@ -209,7 +209,7 @@ int main() {
     bool hasCharacterModel = false;
     for (const RenderBoxInstance& box : boxes) {
         if (box.mainCharacter) {
-            hasCharacterModel = box.assetFile == "football_player.glb";
+            hasCharacterModel = box.assetFile == "lucia.glb";
         }
     }
     assert(hasCharacterModel);

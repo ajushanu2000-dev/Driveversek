@@ -88,12 +88,13 @@ void main() {
     vec3 L = safeNormalize(vec3(0.45, 0.80, 0.35), vec3(0.0, 1.0, 0.0));
     vec3 H = safeNormalize(L + V, N);
 
-    vec3 albedo = pc.albedoRoughness.rgb * texture(baseColorSampler, fragTexCoord).rgb;
-    float roughness = clamp(pc.albedoRoughness.a, 0.05, 1.0);
-    float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 1.0);
+    vec3 texRgb = texture(baseColorSampler, fragTexCoord).rgb;
+    vec3 albedo = pc.albedoRoughness.rgb * texRgb;
+    float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
+    float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.85);
     float emissive = pc.metallicEmissiveWindTime.y;
-    float sunIntensity = pc.camXZSunMat.z;
-    vec3 skyColor = vec3(0.42, 0.62, 0.88) * max(sunIntensity * 0.55, 0.25);
+    float sunIntensity = max(pc.camXZSunMat.z, 1.45);
+    vec3 skyColor = vec3(0.68, 0.82, 1.00) * 0.82;
     vec3 materialEmission = albedo * emissive;
 
     float packed = pc.camXZSunMat.w;
@@ -138,7 +139,7 @@ void main() {
         }
     } else if (matType == 2) {
         albedo *= mix(0.96, 1.05, fine);
-        roughness = clamp(roughness * 0.75, 0.06, 0.35);
+        roughness = clamp(roughness * 0.78, 0.08, 0.38);
     } else if (matType == 3) {
         float stripe = step(0.5, fract(fragWorldPos.x * 0.12));
         albedo *= mix(0.90, 1.08, stripe) * mix(0.88, 1.14, fine);
@@ -150,10 +151,10 @@ void main() {
         N = safeNormalize(N + vec3(micro - 0.5, fine - 0.5, 0.0) * 0.12, N);
     } else if (matType == 5) {
         vec3 vox = floor(fragWorldPos * 2.0);
-        albedo *= mix(0.85, 1.15, hash31(vox));
+        albedo *= mix(0.88, 1.14, hash31(vox));
     } else if (matType == 8) {
         float tread = sin(fragWorldPos.y * 45.0 + fragWorldPos.z * 45.0) * 0.5 + 0.5;
-        albedo *= mix(0.75, 1.10, tread);
+        albedo *= mix(0.78, 1.10, tread);
         roughness = 0.72;
     }
 
@@ -174,16 +175,17 @@ void main() {
         direct += vec3(Dc * Fc * clearcoat * 0.35) * sunIntensity * NdotL;
     }
 
+    // Bright daytime hemisphere ambient + sky reflection so shaded building/car faces never turn black
     float hemi = N.y * 0.5 + 0.5;
-    vec3 groundColor = vec3(0.22, 0.20, 0.18) * max(sunIntensity * 0.45, 0.20);
-    vec3 ambient = mix(groundColor, skyColor, hemi) * albedo * (1.0 - metallic * 0.4);
+    vec3 groundColor = vec3(0.42, 0.40, 0.36) * 0.62;
+    vec3 ambient = mix(groundColor, skyColor, hemi) * albedo;
     vec3 skyRefl = skyColor * fresnelSchlick(NdotV, F0) * (1.0 - roughness) * 0.55;
 
     vec3 hdrColor = ambient + direct + skyRefl + materialEmission;
 
     float dist = length(camPos - fragWorldPos);
-    float fogFactor = clamp((dist - 180.0) / 950.0, 0.0, 0.65);
-    vec3 fogColor = mix(vec3(0.12, 0.16, 0.24), vec3(0.62, 0.76, 0.92), clamp(sunIntensity * 0.5, 0.0, 1.0));
+    float fogFactor = clamp((dist - 220.0) / 1050.0, 0.0, 0.55);
+    vec3 fogColor = vec3(0.56, 0.74, 0.94);
     hdrColor = mix(hdrColor, fogColor, fogFactor);
 
     vec3 mapped = acesFilmicToneMap(hdrColor);
