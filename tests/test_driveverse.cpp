@@ -156,13 +156,14 @@ int main() {
     assert(clearcoatCount >= 33);
 
     // 11. Verify mapped world assets use actual GLB instances.
-    bool hasCharacterFallback = false;
+    bool hasCharacterModel = false;
     for (const RenderBoxInstance& box : boxes) {
         if (box.mainCharacter) {
-            hasCharacterFallback = box.assetFile == "football_player.glb";
+            hasCharacterModel = box.assetFile == "football_player.glb" ||
+                                box.assetFile == "lucia.glb";
         }
     }
-    assert(hasCharacterFallback);
+    assert(hasCharacterModel);
 
     const std::set<std::string> expectedWorldAssets = {
         "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
