@@ -102,20 +102,22 @@ public final class MainActivity extends NativeActivity {
         }
     }
 
-    private void requestSurfaceFrameRate() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        SurfaceControl rootSurfaceControl = getWindow().getDecorView().getRootSurfaceControl();
-        if (rootSurfaceControl == null || !rootSurfaceControl.isValid()) {
-            Log.w("DriveVerse", "Unable to request 120 Hz: root surface is unavailable");
-            return;
-        }
-        Surface surface = new Surface(rootSurfaceControl);
-        try {
-            surface.setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
-        } finally {
-            surface.release();
-        }
+        private Surface activeSurface;
+
+    @Override
+    public void surfaceCreated(android.view.SurfaceHolder holder) {
+        super.surfaceCreated(holder);
+        activeSurface = holder != null ? holder.getSurface() : null;
+        requestSurfaceFrameRate();
     }
+
+    private void requestSurfaceFrameRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || activeSurface == null || !activeSurface.isValid()) return;
+        try {
+            activeSurface.setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        } catch (Throwable ignored) {}
+    }
+    
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
