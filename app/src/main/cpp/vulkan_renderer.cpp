@@ -637,11 +637,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     gltfModels_.reserve(64);
     failedGlbAssets_.reserve(64);
 
-    if (android_get_device_api_level() >= 30) {
-        const int32_t result = ANativeWindow_setFrameRate(
-            window, 120.0f, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
-        if (result != 0) DV_LOGE("Could not request 120 Hz window presentation: %d", result);
-    }
+ 
 
     VkApplicationInfo appInfo{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     appInfo.pApplicationName = "DriveVerse 3D";
