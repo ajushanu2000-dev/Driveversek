@@ -568,7 +568,7 @@ CameraFrustum extractCameraFrustum(const Mat4& viewProjection) {
 bool isSphereVisible(const CameraFrustum& frustum, const Vec3& position,
                      const Vec3& cameraPosition, float boundsRadius) {
     const float radius = std::max(0.0f, boundsRadius);
-    if (length(position - cameraPosition) > 1400.0f + radius) return false;
+        if (length(position - cameraPosition) > 1400.0f + radius) return false;
     for (const FrustumPlane& plane : frustum.planes) {
         const float signedDistance = plane.x * position.x + plane.y * position.y +
                                      plane.z * position.z + plane.distance;
