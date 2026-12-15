@@ -47,6 +47,8 @@ set_target_properties(driveverse_vulkan PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
 )
+target_compile_options(driveverse_vulkan PRIVATE -O3 -ffast-math -DNDEBUG)
+
 
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_onCreate")
 
