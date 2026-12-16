@@ -1626,6 +1626,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
     const Mat4 viewProjection = projection * view;
     const CameraFrustum frustum = extractCameraFrustum(viewProjection);
 
+        int loadedThisFrame = 0;
     for (const VehicleInstance& vehicle : game.vehicles()) {
         if (vehicle.specIndex < 0 ||
             static_cast<size_t>(vehicle.specIndex) >= game.vehicleCatalog().size()) continue;
@@ -1641,11 +1642,12 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             model->second.lastUsedFrame = frameNumber_;
             continue;
         }
+        if (loadedThisFrame >= 1) continue;
         GltfModelResource loaded;
         if (loadGltfModel(spec.assetFile, spec.dimensions, loaded)) {
             loaded.lastUsedFrame = frameNumber_;
             gltfModels_.emplace(spec.assetFile, std::move(loaded));
-            DV_LOGI("GLB asset loaded successfully: %s", spec.assetFile.c_str());
+            ++loadedThisFrame;
         } else {
             failedGlbAssets_.insert(spec.assetFile);
         }
@@ -1663,15 +1665,16 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             model->second.lastUsedFrame = frameNumber_;
             continue;
         }
+        if (loadedThisFrame >= 1) continue;
         GltfModelResource loaded;
         if (loadGltfModel(box.assetFile, box.scale, loaded)) {
             loaded.lastUsedFrame = frameNumber_;
             gltfModels_.emplace(box.assetFile, std::move(loaded));
-            DV_LOGI("GLB asset loaded successfully: %s", box.assetFile.c_str());
+            ++loadedThisFrame;
         } else {
             failedGlbAssets_.insert(box.assetFile);
         }
-    }
+}
 
     if (frameNumber_ > 0 && frameNumber_ % 60u == 0u) {
         bool hasExpiredModels = false;
@@ -1744,34 +1747,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     game.computeCameraMatrices(aspect, view, proj, camPos);
     Mat4 vp = proj * view;
     const CameraFrustum frustum = extractCameraFrustum(vp);
-    // GTA 6 Vice City Sunset Sky Dome (matType = 12)
-    {
-        PushConstants3D skyPc{};
-        Mat4 skyModel = Mat4::translateRotateScale(camPos, 0.0f, {900.0f, 900.0f, 900.0f});
-        skyPc.mvp = vp * skyModel;
-        skyPc.worldPosYaw[0] = camPos.x;
-        skyPc.worldPosYaw[1] = camPos.y;
-        skyPc.worldPosYaw[2] = camPos.z;
-        skyPc.worldPosYaw[3] = 0.0f;
-        skyPc.albedoRoughness[0] = 1.0f;
-        skyPc.albedoRoughness[1] = 1.0f;
-        skyPc.albedoRoughness[2] = 1.0f;
-        skyPc.albedoRoughness[3] = 1.0f;
-        skyPc.metallicEmissiveWindTime[0] = 0.0f;
-        skyPc.metallicEmissiveWindTime[1] = 1.0f;
-        skyPc.metallicEmissiveWindTime[2] = 0.0f;
-        skyPc.metallicEmissiveWindTime[3] = elapsedTime;
-        skyPc.camXZSunMat[0] = camPos.x;
-        skyPc.camXZSunMat[1] = camPos.z;
-        skyPc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
-        skyPc.camXZSunMat[3] = 12.0f;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
-                                0, 1, &fallbackTextureSet_, 0, nullptr);
-        vkCmdPushConstants(cmd, pipelineLayout_,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(PushConstants3D), &skyPc);
-        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
-}
+                            0, 1, &fallbackTextureSet_, 0, nullptr);
 
     for (const auto& box : frameInstances_) {
         if (box.vehicleProxy) continue;
