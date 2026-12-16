@@ -1257,18 +1257,79 @@ void DriveVerseGame::update(float dt, const InputState& input) {
     player_.cameraYawOffset += input.lookDeltaX * 0.004f;
     player_.cameraPitchRad = clampf(player_.cameraPitchRad + input.lookDeltaY * 0.003f, -0.35f, 1.15f);
 
-    if (player_.activeVehicleIndex < 0) {
-        // On-foot movement
-        float moveSpeed = 4.6f;
-        player_.yawRad += input.moveRight * 2.2f * dt;
-        Vec3 forward{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
-        const Vec3 nextPosition =
-            player_.position + forward * (input.moveForward * moveSpeed * dt);
-        if (!overlapsBuilding(staticMeshes_, nextPosition, 0.3f, 0.24f)) {
-            player_.position = nextPosition;
-            player_.position.y = worldGroundHeight(player_.position);
+        if (player_.activeVehicleIndex < 0) {
+        const float groundY = worldGroundHeight(player_.position);
+
+        // Check oncoming traffic impact -> GTA 6 grounded collapse (ZERO sky-flying)
+        if (player_.fallTimer <= 0.0f) {
+            for (const auto& veh : vehicles_) {
+                if (std::abs(veh.speedKmh) < 10.0f) continue;
+                Vec3 diff = player_.position - veh.position;
+                diff.y = 0.0f;
+                const float dist = length(diff);
+                if (dist < 2.25f) {
+                    const float invD = dist > 0.01f ? (1.0f / dist) : 1.0f;
+                    const float push = clampf(std::abs(veh.speedKmh) * 0.14f, 3.2f, 6.8f);
+                    player_.velocity = {diff.x * invD * push, 0.0f, diff.z * invD * push};
+                    player_.fallTimer = 2.6f;
+                    player_.jiggleVel = 14.0f;
+                    break;
+                }
+            }
         }
+
+        if (player_.fallTimer > 0.0f) {
+            player_.fallTimer = std::max(0.0f, player_.fallTimer - dt);
+            const float targetFall = (player_.fallTimer > 0.7f) ? 1.0f : (player_.fallTimer / 0.7f);
+            player_.fallProgress += (targetFall - player_.fallProgress) * clampf(dt * 9.0f, 0.0f, 1.0f);
+            const float drag = std::max(0.0f, 1.0f - dt * 4.2f);
+            player_.velocity.x *= drag;
+            player_.velocity.z *= drag;
+            player_.velocity.y = 0.0f;
+            Vec3 slidePos = player_.position + player_.velocity * dt;
+            if (!overlapsBuilding(staticMeshes_, slidePos, 0.35f, 0.24f)) {
+                player_.position.x = slidePos.x;
+                player_.position.z = slidePos.z;
+            }
+            player_.position.y = groundY;
+        } else {
+            player_.fallProgress = std::max(0.0f, player_.fallProgress - dt * 5.0f);
+            player_.yawRad += input.moveRight * 2.2f * dt;
+            Vec3 forward{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
+            const float targetSpeed = input.moveForward * 5.2f;
+            const Vec3 targetVel = forward * targetSpeed;
+            const float accelRate = clampf(dt * 8.5f, 0.0f, 1.0f);
+            player_.velocity.x += (targetVel.x - player_.velocity.x) * accelRate;
+            player_.velocity.z += (targetVel.z - player_.velocity.z) * accelRate;
+            player_.velocity.y -= 9.81f * dt;
+
+            Vec3 nextPos = player_.position + player_.velocity * dt;
+            if (!overlapsBuilding(staticMeshes_, nextPos, 0.3f, 0.24f)) {
+                player_.position.x = nextPos.x;
+                player_.position.z = nextPos.z;
+            }
+            if (nextPos.y <= groundY) {
+                if (player_.velocity.y < -2.0f) player_.jiggleVel += 6.5f;
+                player_.position.y = groundY;
+                player_.velocity.y = 0.0f;
+            } else {
+                player_.position.y = nextPos.y;
+            }
+            const float horizSpeed = std::sqrt(player_.velocity.x * player_.velocity.x +
+                                               player_.velocity.z * player_.velocity.z);
+            player_.moveBlend = clampf(horizSpeed / 5.2f, 0.0f, 1.0f);
+            if (horizSpeed > 0.15f) {
+                player_.walkCycle += dt * (4.2f + horizSpeed * 1.45f);
+                player_.jiggleVel += std::sin(player_.walkCycle * 2.0f) * horizSpeed * 0.45f * dt;
+            }
+        }
+
+        // GTA 6 Spring-damper secondary jiggle/recoil physics
+        const float springForce = -72.0f * player_.jigglePos - 9.5f * player_.jiggleVel;
+        player_.jiggleVel += springForce * dt;
+        player_.jigglePos = clampf(player_.jigglePos + player_.jiggleVel * dt, -0.18f, 0.18f);
     } else if (input.toggleLights) {
+
         auto& v = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
         v.headlightsOn = !v.headlightsOn;
     }
