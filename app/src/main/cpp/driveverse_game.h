@@ -409,13 +409,23 @@ struct InputState {
 
 struct PlayerState {
     Vec3 position{12.0f, 0.0f, 12.0f};
+    Vec3 velocity{0.0f, 0.0f, 0.0f};
     float yawRad = 0.0f;
     float cameraYawOffset = 0.0f;
     float cameraPitchRad = 0.25f;
     CameraMode cameraMode = CameraMode::ThirdPersonChase;
     int activeVehicleIndex = -1;
     HandIKController handIK;
+
+    // GTA 5/6 Human Locomotion + Grounded Fall + Spring-Damper Jiggle
+    float walkCycle = 0.0f;
+    float moveBlend = 0.0f;
+    float fallTimer = 0.0f;
+    float fallProgress = 0.0f;
+    float jigglePos = 0.0f;
+    float jiggleVel = 0.0f;
 };
+
 
 // ============================================================================
 // Main DriveVerse Game Engine
