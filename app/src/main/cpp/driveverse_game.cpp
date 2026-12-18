@@ -1735,7 +1735,10 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             };
         };
         // Full-height 1.80m GLB anchor for an optional character asset.
-        RenderBoxInstance luciaModelSlot{player_.position + Vec3{0.0f, 0.90f, 0.0f}, {0.58f, 1.80f, 0.44f},
+        const float walkBounce = std::abs(std::sin(player_.walkCycle)) * 0.04f * player_.moveBlend * (1.0f - player_.fallProgress);
+        const float fallDrop = player_.fallProgress * 0.72f;
+        RenderBoxInstance luciaModelSlot{player_.position + Vec3{0.0f, 0.90f + walkBounce - fallDrop, 0.0f},
+                                         {0.58f, 1.80f * (1.0f - player_.fallProgress * 0.75f), 0.44f + player_.fallProgress * 1.15f},
                                          player_.yawRad, {1.0f, 1.0f, 1.0f}, 0.55f, 0.0f, 0.0f, 0.0f,
                                          MaterialType4K::SkinFabric4K, 0.0f};
         luciaModelSlot.assetFile = "lucia.glb";
