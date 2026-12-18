@@ -93,26 +93,23 @@ void main() {
     if (matType == 12) {
         vec3 dir = safeNormalize(fragWorldPos - camPos, vec3(0.0, 1.0, 0.0));
         float h = clamp(dir.y, 0.0, 1.0);
-        vec3 zenith = vec3(0.08, 0.16, 0.44);
-        vec3 midSky = vec3(0.56, 0.34, 0.58);
-        vec3 horizon = vec3(1.00, 0.56, 0.32);
-        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.28, h));
-        sky = mix(sky, zenith, smoothstep(0.22, 0.85, h));
+        vec3 sky = mix(vec3(1.00, 0.56, 0.32), vec3(0.56, 0.34, 0.58), smoothstep(0.0, 0.28, h));
+        sky = mix(sky, vec3(0.08, 0.16, 0.44), smoothstep(0.22, 0.85, h));
 
-        float sunAmt = max(dot(dir, sunDir), 0.0);
+        float sunAmt = max(dot(dir, sunDir), 0.0001);
         sky += vec3(1.0, 0.52, 0.24) * pow(sunAmt, 12.0) * 0.65;
         sky += vec3(1.0, 0.92, 0.72) * smoothstep(0.996, 0.9994, sunAmt) * 2.4;
 
-        if (dir.y > 0.02) {
-            vec2 cuv = (dir.xz / max(dir.y + 0.18, 0.18)) * 0.55 + vec2(tTime * 0.012, tTime * 0.005);
-            float c1 = noise3D(vec3(cuv * 2.0, 1.3));
-            float c2 = noise3D(vec3(cuv * 4.5, 2.7)) * 0.5;
-            float cloud = smoothstep(0.72, 1.18, c1 + c2);
-            vec3 cloudLit = mix(vec3(0.42, 0.28, 0.44), vec3(1.0, 0.74, 0.54), pow(sunAmt, 2.5) * 0.7 + 0.3);
-            sky = mix(sky, cloudLit, cloud * smoothstep(0.02, 0.22, dir.y) * 0.82);
+        if (dir.y > 0.03) {
+            vec2 cuv = (dir.xz / (dir.y + 0.22)) * 1.4 + vec2(tTime * 0.025, tTime * 0.01);
+            float w = sin(cuv.x * 1.7 + sin(cuv.y * 1.3)) * 0.5
+                    + cos(cuv.y * 2.1 - sin(cuv.x * 1.5)) * 0.5;
+            float cloud = smoothstep(0.25, 0.85, w) * smoothstep(0.03, 0.22, dir.y) * 0.72;
+            vec3 cloudLit = mix(vec3(0.45, 0.28, 0.46), vec3(1.0, 0.74, 0.54), pow(sunAmt, 2.5) * 0.7 + 0.3);
+            sky = mix(sky, cloudLit, cloud);
         }
         vec3 mappedSky = acesFilmicToneMap(sky);
-        outColor = vec4(pow(mappedSky, vec3(1.0 / 2.2)), 1.0);
+        outColor = vec4(pow(max(mappedSky, vec3(0.0001)), vec3(1.0 / 2.2)), 1.0);
         return;
     }
 
@@ -131,16 +128,14 @@ void main() {
     vec3 materialEmission = albedo * emissive;
     float sourceRoughness = pc.albedoRoughness.a;
 
-    float micro = noise3D(fragWorldPos * 14.0);
-    float fine = noise3D(fragWorldPos * 42.0);
     if (matType == 0) {
         float ice = 1.0 - smoothstep(0.06, 0.16, sourceRoughness);
-        float asphaltGrain = noise3D(fragWorldPos * 96.0);
-        albedo *= mix(0.88, 1.10, asphaltGrain) * mix(0.96, 1.04, micro);
+        float asphaltGrain = hash31(floor(fragWorldPos * 32.0));
+        albedo *= mix(0.92, 1.08, asphaltGrain);
         albedo = mix(albedo, vec3(0.14, 0.20, 0.28), ice * 0.45);
-        roughness = mix(clamp(min(roughness, 0.22) + (fine - 0.5) * 0.04, 0.10, 0.26), 0.065, ice);
+        roughness = mix(clamp(min(roughness, 0.22) + (asphaltGrain - 0.5) * 0.04, 0.10, 0.26), 0.065, ice);
         metallic = mix(max(metallic, 0.16), 0.52, ice);
-        N = safeNormalize(N + vec3(asphaltGrain - 0.5, 0.0, micro - 0.5) * 0.025, N);
+        N = safeNormalize(N + vec3(asphaltGrain - 0.5, 0.0, asphaltGrain - 0.5) * 0.02, N);
     } else if (matType == 1) {
         vec2 facadePosition = (abs(N.y) < 0.55)
             ? (abs(N.x) > abs(N.z) ? vec2(fragWorldPos.z, fragWorldPos.y) : vec2(fragWorldPos.x, fragWorldPos.y))
@@ -162,27 +157,24 @@ void main() {
             materialEmission += vec3(1.0, 0.58, 0.28) * litWindow * 0.36;
         }
     } else if (matType == 2) {
-        albedo *= mix(0.96, 1.05, fine);
         roughness = clamp(roughness * 0.72, 0.06, 0.34);
     } else if (matType == 3) {
-        albedo *= mix(0.90, 1.08, step(0.5, fract(fragWorldPos.x * 0.12))) * mix(0.88, 1.14, fine);
-        N = safeNormalize(N + vec3(fine - 0.5, 0.0, micro - 0.5) * 0.14, N);
+        albedo *= mix(0.90, 1.08, step(0.5, fract(fragWorldPos.x * 0.12)));
     } else if (matType == 4) {
         vec2 block = fract(vec2(fragWorldPos.x + fragWorldPos.z, fragWorldPos.y) * 0.65);
-        albedo *= ((block.x < 0.05 || block.y < 0.06) ? 0.75 : 1.0) * mix(0.90, 1.08, micro);
-        N = safeNormalize(N + vec3(micro - 0.5, fine - 0.5, 0.0) * 0.12, N);
+        albedo *= (block.x < 0.05 || block.y < 0.06) ? 0.75 : 1.0;
     } else if (matType == 5) {
         albedo *= mix(0.88, 1.14, hash31(floor(fragWorldPos * 2.0)));
     } else if (matType == 8) {
         albedo *= mix(0.78, 1.10, sin(fragWorldPos.y * 45.0 + fragWorldPos.z * 45.0) * 0.5 + 0.5);
         roughness = 0.72;
     } else if (matType == 10) {
-        albedo *= mix(0.82, 1.18, noise3D(vec3(fragWorldPos.x * 0.35, tTime * 0.05, fragWorldPos.z * 0.35)));
+        float ripple = sin(fragWorldPos.x * 1.4 + tTime * 1.5) * cos(fragWorldPos.z * 1.4 - tTime) * 0.5 + 0.5;
+        albedo *= mix(0.86, 1.14, ripple);
         roughness = 0.10;
         metallic = 0.45;
     } else if (matType == 11) {
-        float sandGrain = noise3D(fragWorldPos * 18.0);
-        albedo *= mix(0.88, 1.08, sandGrain);
+        albedo *= mix(0.92, 1.08, hash31(floor(fragWorldPos * 12.0)));
         roughness = clamp(max(roughness, 0.78), 0.78, 1.0);
         metallic = min(metallic, 0.02);
     }
