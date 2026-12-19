@@ -13,18 +13,18 @@ constexpr float kKmhToMps = 1.0f / 3.6f;
 constexpr float kMpsToKmh = 3.6f;
 
 float worldGroundHeight(const Vec3& position) {
-    if (position.x >= 240.0f && position.x <= 350.0f &&
-        std::fabs(position.z) <= 45.0f) return 1.2f;
-    if (std::fabs(position.z) > 7.0f) return -0.05f;
-    if (position.x >= 60.0f && position.x < 80.0f) {
-        return (position.x - 60.0f) * 0.1f;
-    }
-    if (position.x >= 80.0f && position.x <= 170.0f) return 2.0f;
-    if (position.x > 170.0f && position.x <= 190.0f) {
-        return (190.0f - position.x) * 0.1f;
-    }
-    if (position.x > 190.0f && position.x < 240.0f) {
-        return (position.x - 190.0f) * 0.024f;
+    // Cathedral & Minecraft City dirt plateau across the river
+    if (position.x >= 285.0f && position.x <= 480.0f &&
+        std::fabs(position.z) <= 140.0f) return 1.2f;
+    // Raised Dirt Bridge & ramps along z = 0 connecting Downtown to Cathedral/Minecraft City
+    if (std::fabs(position.z) <= 8.0f) {
+        if (position.x >= 175.0f && position.x < 195.0f) {
+            return (position.x - 175.0f) * 0.1f;
+        }
+        if (position.x >= 195.0f && position.x <= 265.0f) return 2.0f;
+        if (position.x > 265.0f && position.x <= 285.0f) {
+            return 2.0f - (position.x - 265.0f) * 0.04f;
+        }
     }
     return -0.05f;
 }
@@ -398,212 +398,174 @@ void DriveVerseGame::buildStaticCityWorld() {
         }
     }
 
-    // 2. 25 Skyscrapers + Roof Spires packed along the Downtown blocks.
-    for (int i = 0; i < 15; ++i) {
-        int gx = (i % 5) - 2;
-        int gz = (i / 5) - 1;
-        float x = static_cast<float>(gx) * 80.0f + 38.0f;
-        float z = static_cast<float>(gz) * 80.0f + 38.0f;
-        float h = 36.0f + static_cast<float>((i * 19) % 58);
-        push("Skyscraper_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
-             {x, h * 0.5f, z}, {26.0f, h, 26.0f},
-             {0.32f + 0.02f * (i % 5), 0.36f + 0.02f * (i % 4), 0.44f},
-             0.22f, 0.45f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
-        push("SkyscraperSpire_" + std::to_string(i + 1), "Downtown", MeshKind::Building,
-             {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f}, {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
-    }
-    for (int row = 0; row < 2; ++row) {
-        const float z = row == 0 ? -122.0f : 198.0f;
-        for (int column = 0; column < 5; ++column) {
-            const float x = -122.0f + static_cast<float>(column) * 80.0f;
-            const float h = 44.0f + static_cast<float>((row * 23 + column * 17) % 46);
-            const std::string name = "Skyscraper_Extra_" + std::to_string(row * 5 + column + 1);
-            push(name, "Downtown", MeshKind::Building,
-                 {x, h * 0.5f, z}, {26.0f, h, 26.0f},
-                 {0.30f + 0.02f * column, 0.38f + 0.015f * row, 0.48f},
+    // 2. Cleanly arranged Downtown Skyscrapers (strictly on block centers, zero road/landmark overlap)
+    int skyIdx = 0;
+    const float blockCenters[4] = {-120.0f, -40.0f, 40.0f, 120.0f};
+    for (int bx = 0; bx < 4; ++bx) {
+        for (int bz = 0; bz < 4; ++bz) {
+            const float x = blockCenters[bx];
+            const float z = blockCenters[bz];
+            // Reserve inner blocks for Petrol Station, RTO, Diner/Market, Showroom, Taxi & Auto Stands
+            const bool isLandmarkBlock =
+                (bx == 1 && bz == 1) || (bx == 2 && bz == 1) ||
+                (bx == 1 && bz == 2) || (bx == 2 && bz == 2) ||
+                (bx == 1 && bz == 3) || (bx == 2 && bz == 3);
+            if (isLandmarkBlock) continue;
+            ++skyIdx;
+            const float h = 38.0f + static_cast<float>((skyIdx * 19) % 56);
+            push("Skyscraper_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
+                 {x, h * 0.5f, z}, {28.0f, h, 28.0f},
+                 {0.30f + 0.02f * (skyIdx % 5), 0.36f + 0.02f * (skyIdx % 4), 0.46f},
                  0.22f, 0.45f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
-            push("SkyscraperSpire_Extra_" + std::to_string(row * 5 + column + 1),
-                 "Downtown", MeshKind::Building,
-                 {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f},
-                 {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
+            push("SkyscraperSpire_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
+                 {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f}, {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
         }
     }
 
-    // 3. 24/7 Petrol Station + 4 Pump Islands + Canopy + Office (10 meshes)
+    // 3. 24/7 Petrol Station cleanly placed on block (+40, -40)
     push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
-            {31.8f, 4.0f, -31.2f}, {40.0f, 8.0f, 32.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f,
-            0.0f, 0.0f, "ny_blvd_city.glb", true);
+         {40.0f, 4.0f, -40.0f}, {32.0f, 8.0f, 26.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f,
+         0.0f, 0.0f, "ny_blvd_city.glb", true);
     push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
-         {45.8f, 2.4f, -31.2f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
+         {52.0f, 2.4f, -40.0f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
     for (int p = 0; p < 4; ++p) {
-        float px = 23.8f + static_cast<float>(p) * 5.2f;
+        float px = 31.0f + static_cast<float>(p) * 5.0f;
         push("PetrolPump_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 1.1f, -31.2f}, {1.2f, 2.2f, 0.9f}, {0.95f, 0.65f, 0.08f}, 0.35f, 0.3f);
+             {px, 1.1f, -40.0f}, {1.2f, 2.2f, 0.9f}, {0.95f, 0.65f, 0.08f}, 0.35f, 0.3f);
         push("PetrolPillar_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 2.6f, -37.2f + (p % 2) * 12.0f}, {0.6f, 5.2f, 0.6f}, {0.85f, 0.85f, 0.88f}, 0.4f);
+             {px, 2.6f, -46.0f + (p % 2) * 12.0f}, {0.6f, 5.2f, 0.6f}, {0.85f, 0.85f, 0.88f}, 0.4f);
     }
 
-    // 4. Downtown landmarks, the East Tunnel, and beachfront / boulevard connectors.
-    push("Main_Town_Diner", "Downtown", MeshKind::Landmark,
-            {-18.0f, 3.0f, 35.0f}, {16.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f,
-            0.05f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
-    push("City_Stadium_Landmark", "Downtown", MeshKind::Landmark,
-         {70.0f, 5.0f, 0.0f}, {36.0f, 10.0f, 28.0f}, {0.22f, 0.34f, 0.48f}, 0.4f,
-         0.15f, 0.0f, 0.0f, "modern_stadium.glb", true);
-    push("City_Market_Shops", "Downtown", MeshKind::Landmark,
-         {-70.0f, 3.0f, 0.0f}, {24.0f, 6.0f, 18.0f}, {0.68f, 0.46f, 0.24f}, 0.72f);
-    push("City_Market_Shopfronts", "Downtown", MeshKind::Landmark,
-         {-70.0f, 2.0f, 13.0f}, {22.0f, 4.0f, 2.0f}, {0.82f, 0.68f, 0.42f}, 0.66f);
-    push("East_Tunnel_Entrance", "EastTunnel", MeshKind::Bridge,
-         {195.0f, 5.5f, 0.0f}, {22.0f, 11.0f, 70.0f}, {0.30f, 0.32f, 0.35f}, 0.24f, 0.38f);
-    push("East_Tunnel_Road", "EastTunnel", MeshKind::Road,
-         {195.0f, 0.12f, 0.0f}, {90.0f, 0.12f, 16.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
-    push("New_Street_Boulevard", "NewStreet", MeshKind::Road,
-         {355.0f, 0.0f, 0.0f}, {120.0f, 0.12f, 16.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
-    push("Vice_Beachfront_Promenade", "ViceBeachfront", MeshKind::Road,
-         {0.0f, 0.0f, 225.0f}, {240.0f, 0.12f, 12.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
+    // 4. Cleanly spaced Downtown landmarks (each on its own dedicated city block)
     push("RTO_Registration_Office", "Downtown", MeshKind::Landmark,
-         {-42.0f, 4.5f, -42.0f}, {20.0f, 9.0f, 16.0f}, {0.86f, 0.82f, 0.72f}, 0.55f);
+         {-40.0f, 4.5f, -40.0f}, {22.0f, 9.0f, 18.0f}, {0.86f, 0.82f, 0.72f}, 0.55f);
+    push("City_Clinic_Doctor", "Downtown", MeshKind::Landmark,
+         {-55.0f, 0.9f, -40.0f}, {0.65f, 1.8f, 0.50f}, {0.92f, 0.92f, 0.94f}, 0.7f,
+         0.0f, 0.0f, 0.0f, "source/Doctor.glb", true);
+    push("Main_Town_Diner", "Downtown", MeshKind::Landmark,
+         {-46.0f, 3.0f, 36.0f}, {18.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f,
+         0.05f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
+    push("City_Market_Shops", "Downtown", MeshKind::Landmark,
+         {-32.0f, 3.0f, 48.0f}, {20.0f, 6.0f, 14.0f}, {0.68f, 0.46f, 0.24f}, 0.72f);
     push("Vehicle_Rentals_Showroom", "Downtown", MeshKind::Landmark,
-         {42.0f, 3.8f, -42.0f}, {22.0f, 7.6f, 16.0f}, {0.18f, 0.52f, 0.78f}, 0.3f, 0.35f);
+         {40.0f, 3.8f, 40.0f}, {26.0f, 7.6f, 20.0f}, {0.18f, 0.52f, 0.78f}, 0.3f, 0.35f);
     push("Taxi_Stand_Bay", "Downtown", MeshKind::Landmark,
-         {38.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 8.0f}, {0.96f, 0.78f, 0.10f}, 0.45f);
+         {40.0f, 1.8f, 120.0f}, {20.0f, 3.6f, 10.0f}, {0.96f, 0.78f, 0.10f}, 0.45f);
+    push("City_Bus_Shelter", "Downtown", MeshKind::Landmark,
+         {40.0f, 1.5f, 108.0f}, {6.0f, 3.0f, 3.0f}, {0.30f, 0.48f, 0.58f}, 0.48f,
+         0.15f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
     push("Auto_Rickshaw_Stand", "Downtown", MeshKind::Landmark,
-         {-38.0f, 1.8f, 120.0f}, {16.0f, 3.6f, 8.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
-        push("City_Bus_Shelter", "Downtown", MeshKind::Landmark,
-            {38.0f, 1.5f, 112.0f}, {5.0f, 3.0f, 2.5f}, {0.30f, 0.48f, 0.58f}, 0.48f,
-            0.15f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
-        push("City_Clinic_Doctor", "Downtown", MeshKind::Landmark,
-            {-58.0f, 0.9f, -42.0f}, {0.65f, 1.8f, 0.50f}, {0.92f, 0.92f, 0.94f}, 0.7f,
-            0.0f, 0.0f, 0.0f, "source/Doctor.glb", true);
+         {-40.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 10.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
+
+    // Boulevard connectors (clear of the river & dirt bridge)
+    push("Vice_Beachfront_Promenade", "ViceBeachfront", MeshKind::Road,
+         {0.0f, 0.0f, 225.0f}, {280.0f, 0.12f, 12.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
+    push("East_Tunnel_Entrance", "EastTunnel", MeshKind::Bridge,
+         {230.0f, 5.5f, -160.0f}, {22.0f, 11.0f, 32.0f}, {0.30f, 0.32f, 0.35f}, 0.24f, 0.38f);
+    push("East_Tunnel_Road", "EastTunnel", MeshKind::Road,
+         {230.0f, 0.12f, -160.0f}, {140.0f, 0.12f, 16.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
     push("NY_Boulevard_Strip", "NYBoulevard", MeshKind::Road,
          {0.0f, -0.03f, -260.0f}, {24.0f, 0.12f, 180.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
     for (int b = 0; b < 6; ++b) {
         push("NY_Blvd_Tower_" + std::to_string(b + 1), "NYBoulevard", MeshKind::Building,
-             {(b % 2 == 0 ? -24.0f : 24.0f), 26.0f, -210.0f - static_cast<float>(b / 2) * 45.0f},
+             {(b % 2 == 0 ? -28.0f : 28.0f), 26.0f, -210.0f - static_cast<float>(b / 2) * 45.0f},
              {18.0f, 52.0f, 18.0f}, {0.38f, 0.42f, 0.50f},
              0.22f, 0.4f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
     }
 
-    // 5. 1 km North Bridge (20 deck segments + 20 pylons = 40 meshes)
-    for (int s = 0; s < 20; ++s) {
-        float z = -360.0f - static_cast<float>(s) * 50.0f;
-        push("NorthBridge_Deck_" + std::to_string(s + 1), "NorthBridge", MeshKind::Bridge,
-             {0.0f, 6.0f, z}, {20.0f, 1.2f, 50.0f}, {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
-        push("NorthBridge_Pylon_" + std::to_string(s + 1), "NorthBridge", MeshKind::Bridge,
-             {(s % 2 == 0 ? -9.5f : 9.5f), 12.0f, z}, {1.6f, 24.0f, 1.6f}, {0.72f, 0.20f, 0.16f}, 0.45f, 0.35f);
-    }
-
-    // 6. Minecraft Voxel City (16 voxel towers + 16 voxel roofs = 32 meshes)
-    for (int v = 0; v < 16; ++v) {
-        int vz = (v / 4);
-        float x = -42.0f + static_cast<float>(v % 4) * 28.0f;
-        float z = -1178.0f - static_cast<float>(vz) * 28.0f;
-        float h = 16.0f + static_cast<float>((v * 7) % 24);
-        push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
-               {x, h * 0.5f, z}, {14.0f, h, 14.0f}, {0.48f, 0.46f, 0.42f}, 0.9f,
-               0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
-        push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
-               {x, h + 2.0f, z}, {16.0f, 4.0f, 16.0f}, {0.22f, 0.62f, 0.24f}, 0.85f,
-               0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
-    }
-        push("MinecraftCity_Model", "MinecraftCity", MeshKind::VoxelTower,
-            {0.0f, 25.0f, -1220.0f}, {140.0f, 50.0f, 140.0f},
-             {0.48f, 0.46f, 0.42f}, 0.9f, 0.05f, 0.0f, 0.0f,
-            "cathedral_mc.glb", true);
-
-    // Ocean lanes and the 300 m bridge to the Ellora Caves / Moai island.
-    push("NorthBridge_Ocean", "NorthBridge", MeshKind::River,
-         {0.0f, -0.12f, -860.0f}, {90.0f, 0.20f, 1100.0f},
-         {0.025f, 0.20f, 0.42f}, 0.12f, 0.48f);
+    // 5. West Island & Scenic Bridge
     push("Island_Beach", "Island", MeshKind::Sand,
-         {-525.0f, -0.10f, 0.0f}, {130.0f, 0.12f, 100.0f},
+         {-420.0f, -0.10f, 0.0f}, {130.0f, 0.12f, 100.0f},
          {0.68f, 0.55f, 0.34f}, 0.94f, 0.0f);
     push("Island_Cupmarked_Stone", "Island", MeshKind::CupmarkedStone,
-         {-525.0f, 1.2f, 0.0f}, {10.0f, 2.4f, 8.0f}, {0.50f, 0.49f, 0.46f}, 0.95f,
+         {-420.0f, 1.2f, 0.0f}, {10.0f, 2.4f, 8.0f}, {0.50f, 0.49f, 0.46f}, 0.95f,
          0.05f, 0.0f, 0.0f, "cupmarked_stone.glb", true);
     push("Island_Bridge_Ocean", "IslandBridge", MeshKind::River,
-         {-375.0f, -0.12f, 0.0f}, {360.0f, 0.20f, 50.0f},
+         {-290.0f, -0.12f, 0.0f}, {180.0f, 0.20f, 60.0f},
          {0.025f, 0.20f, 0.42f}, 0.12f, 0.48f);
-    for (int segment = 0; segment < 6; ++segment) {
-        const float x = -250.0f - static_cast<float>(segment) * 50.0f;
+    for (int segment = 0; segment < 4; ++segment) {
+        const float x = -220.0f - static_cast<float>(segment) * 45.0f;
         push("IslandBridge_Deck_" + std::to_string(segment + 1), "IslandBridge",
-             MeshKind::Bridge, {x, 0.04f, 0.0f}, {50.0f, 0.08f, 14.0f},
+             MeshKind::Bridge, {x, 0.04f, 0.0f}, {45.0f, 0.08f, 14.0f},
              {0.065f, 0.085f, 0.105f}, 0.24f, 0.38f);
     }
 
-    // 7. Raised dirt bridge across a visible river to the cathedral plateau.
+    // 6. Scenic River + Raised Dirt Bridge leading straight to Cathedral & Minecraft City
     push("CastleRiver", "CathedralDistrict", MeshKind::River,
-         {125.0f, -0.12f, 0.0f}, {90.0f, 0.10f, 42.0f},
+         {230.0f, -0.12f, 0.0f}, {70.0f, 0.12f, 440.0f},
          {0.035f, 0.24f, 0.42f}, 0.12f, 0.48f);
     for (int ramp = 0; ramp < 10; ++ramp) {
-        const float westX = 61.0f + static_cast<float>(ramp) * 2.0f;
-        const float eastX = 171.0f + static_cast<float>(ramp) * 2.0f;
+        const float westX = 176.0f + static_cast<float>(ramp) * 2.0f;
+        const float eastX = 266.0f + static_cast<float>(ramp) * 2.0f;
         const float westTop = 0.2f + static_cast<float>(ramp) * 0.2f;
-        const float eastTop = 2.0f - static_cast<float>(ramp) * 0.2f;
+        const float eastTop = 2.0f - static_cast<float>(ramp) * 0.08f;
         push("DirtBridge_WestRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
-             MeshKind::Bridge, {westX, westTop - 0.10f, 0.0f}, {2.0f, 0.20f, 14.0f},
+             MeshKind::Bridge, {westX, westTop - 0.10f, 0.0f}, {2.2f, 0.20f, 16.0f},
              {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
         push("DirtBridge_EastRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
-             MeshKind::Bridge, {eastX, eastTop - 0.10f, 0.0f}, {2.0f, 0.20f, 14.0f},
+             MeshKind::Bridge, {eastX, eastTop - 0.10f, 0.0f}, {2.2f, 0.20f, 16.0f},
              {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
         for (int side : {-1, 1}) {
-            const float guardZ = static_cast<float>(side) * 7.55f;
-            push("DirtBridge_WestGuard_" + std::to_string(ramp + 1) + "_" +
-                     std::to_string(side), "CathedralDistrict", MeshKind::Bridge,
-                 {westX, westTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.35f},
-                 {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
-            push("DirtBridge_EastGuard_" + std::to_string(ramp + 1) + "_" +
-                     std::to_string(side), "CathedralDistrict", MeshKind::Bridge,
-                 {eastX, eastTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.35f},
-                 {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
+            const float guardZ = static_cast<float>(side) * 8.2f;
+            push("DirtBridge_WestGuard_" + std::to_string(ramp + 1) + "_" + std::to_string(side),
+                 "CathedralDistrict", MeshKind::Bridge,
+                 {westX, westTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.4f},
+                 {0.34f, 0.26f, 0.18f}, 0.78f, 0.05f);
+            push("DirtBridge_EastGuard_" + std::to_string(ramp + 1) + "_" + std::to_string(side),
+                 "CathedralDistrict", MeshKind::Bridge,
+                 {eastX, eastTop + 0.50f, guardZ}, {2.0f, 0.9f, 0.4f},
+                 {0.34f, 0.26f, 0.18f}, 0.78f, 0.05f);
         }
     }
     push("DirtBridge_Deck", "CathedralDistrict", MeshKind::Bridge,
-         {125.0f, 1.65f, 0.0f}, {90.0f, 0.70f, 14.0f},
+         {230.0f, 1.65f, 0.0f}, {72.0f, 0.70f, 16.0f},
          {0.48f, 0.36f, 0.22f}, 0.95f, 0.0f);
-    for (int ramp = 0; ramp < 10; ++ramp) {
-        const float x = 192.0f + static_cast<float>(ramp) * 5.0f;
-        const float top = 0.12f + static_cast<float>(ramp) * 0.12f;
-        push("CastleDirtApproachRamp_" + std::to_string(ramp + 1), "CathedralDistrict",
-             MeshKind::Bridge, {x, top - 0.06f, 0.0f}, {5.0f, 0.12f, 18.0f},
-             {0.44f, 0.32f, 0.19f}, 0.96f, 0.0f);
-    }
-    push("CastlePlateau", "CathedralDistrict", MeshKind::Bridge,
-         {295.0f, 0.6f, 0.0f}, {110.0f, 1.2f, 90.0f},
-         {0.42f, 0.31f, 0.19f}, 0.98f, 0.0f);
     for (int pillar = 0; pillar < 3; ++pillar) {
         push("DirtBridge_RiverPillar_" + std::to_string(pillar + 1),
              "CathedralDistrict", MeshKind::Bridge,
-             {100.0f + static_cast<float>(pillar) * 25.0f, 0.55f, 0.0f},
-             {2.4f, 1.9f, 2.4f}, {0.42f, 0.40f, 0.36f}, 0.84f, 0.08f);
+             {205.0f + static_cast<float>(pillar) * 25.0f, 0.55f, 0.0f},
+             {2.8f, 2.0f, 2.8f}, {0.42f, 0.40f, 0.36f}, 0.84f, 0.08f);
     }
     for (int side : {-1, 1}) {
-        const float guardZ = static_cast<float>(side) * 7.55f;
+        const float guardZ = static_cast<float>(side) * 8.2f;
         push("DirtBridge_DeckGuard_" + std::to_string(side), "CathedralDistrict",
-             MeshKind::Bridge, {125.0f, 2.55f, guardZ}, {90.0f, 0.9f, 0.35f},
-             {0.34f, 0.28f, 0.20f}, 0.78f, 0.05f);
+             MeshKind::Bridge, {230.0f, 2.55f, guardZ}, {72.0f, 0.9f, 0.4f},
+             {0.34f, 0.26f, 0.18f}, 0.78f, 0.05f);
     }
+
+    // 7. Cathedral & Minecraft Voxel City Dirt Plateau (directly across the Dirt Bridge!)
+    push("CastlePlateau", "CathedralDistrict", MeshKind::Bridge,
+         {382.0f, 0.6f, 0.0f}, {195.0f, 1.2f, 280.0f},
+         {0.44f, 0.33f, 0.20f}, 0.98f, 0.0f);
+    // Dirt plaza path from Dirt Bridge straight to Grand Cathedral & branching into Minecraft City
+    push("Cathedral_Dirt_Plaza_Main", "CathedralDistrict", MeshKind::Road,
+         {345.0f, 1.24f, 0.0f}, {120.0f, 0.08f, 16.0f},
+         {0.52f, 0.39f, 0.24f}, 0.96f, 0.0f);
+    push("MinecraftCity_Dirt_Crossroad", "MinecraftCity", MeshKind::Road,
+         {385.0f, 1.24f, 0.0f}, {14.0f, 0.08f, 240.0f},
+         {0.52f, 0.39f, 0.24f}, 0.96f, 0.0f);
+
+    // Grand Cathedral centerpiece facing the Dirt Bridge
     push("GrandCathedral_Nave", "CathedralDistrict", MeshKind::Cathedral,
-         {295.0f, 17.2f, 0.0f}, {42.0f, 32.0f, 26.0f}, {0.82f, 0.78f, 0.70f}, 0.75f,
+         {335.0f, 18.0f, 0.0f}, {44.0f, 34.0f, 28.0f}, {0.82f, 0.78f, 0.70f}, 0.75f,
          0.05f, 0.0f, 0.0f, "cathedral_mc.glb", true);
-    push("GrandCathedral_BellTowerL", "CathedralDistrict", MeshKind::Cathedral,
-         {273.0f, 28.0f, -12.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
-         0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
-    push("GrandCathedral_BellTowerR", "CathedralDistrict", MeshKind::Cathedral,
-         {273.0f, 28.0f, 12.0f}, {9.0f, 56.0f, 9.0f}, {0.80f, 0.76f, 0.68f}, 0.75f,
-         0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
-    push("GrandCathedral_SpireL", "CathedralDistrict", MeshKind::Cathedral,
-         {273.0f, 62.0f, -12.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
-         0.0f, 0.0f, "cathedral_mc.glb");
-    push("GrandCathedral_SpireR", "CathedralDistrict", MeshKind::Cathedral,
-         {273.0f, 62.0f, 12.0f}, {4.0f, 14.0f, 4.0f}, {0.88f, 0.74f, 0.32f}, 0.3f, 0.8f,
-         0.0f, 0.0f, "cathedral_mc.glb");
-    for (int col = 0; col < 6; ++col) {
-        push("GrandCathedral_Buttress_" + std::to_string(col + 1), "CathedralDistrict", MeshKind::Cathedral,
-             {279.0f + static_cast<float>(col) * 6.5f, 10.0f, -13.0f},
-                 {2.2f, 20.0f, 3.0f}, {0.78f, 0.74f, 0.66f}, 0.8f,
-                 0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
+
+    // Minecraft Voxel City arranged cleanly on North & South wings of the Dirt Plateau
+    for (int v = 0; v < 16; ++v) {
+        const bool northWing = (v < 8);
+        const int idx = v % 8;
+        const int col = idx % 4;
+        const int row = idx / 4;
+        const float x = 315.0f + static_cast<float>(col) * 34.0f;
+        const float z = northWing ? (-55.0f - static_cast<float>(row) * 38.0f)
+                                  : ( 55.0f + static_cast<float>(row) * 38.0f);
+        const float h = 16.0f + static_cast<float>((v * 7) % 24);
+        push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
+             {x, 1.2f + h * 0.5f, z}, {14.0f, h, 14.0f},
+             {0.52f - 0.03f * (v % 3), 0.48f, 0.42f + 0.03f * (v % 2)}, 0.9f, 0.05f);
+        push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
+             {x, 1.2f + h + 2.0f, z}, {16.0f, 4.0f, 16.0f},
+             {0.20f, 0.62f, 0.24f}, 0.85f, 0.05f);
     }
 
     // 8. Solid Football Stadium: 4-side walls, 4K turf, lines, goalposts, LED boards (19 meshes)
