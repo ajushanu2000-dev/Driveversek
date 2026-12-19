@@ -87,6 +87,7 @@ bool isWheelName(const std::string& name) {
     std::string lowerName = name;
     std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (lowerName.find("steer") != std::string::npos || lowerName.find("cabin") != std::string::npos || lowerName.find("interior") != std::string::npos || lowerName.find("cockpit") != std::string::npos) return false;
     for (const char* token : {"wheel", "tyre", "tire", "rim", "hub"}) {
         if (lowerName.find(token) != std::string::npos) return true;
     }
@@ -1484,6 +1485,37 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             maximum.z = std::max(maximum.z, vertex.pos[2]);
         }
     }
+    const bool isVehicleAsset = (dimensions.z > dimensions.x * 1.25f) && (assetFile != "lucia.glb") && (assetFile != "football_player.glb");
+    const bool swapXZ = isVehicleAsset && ((maximum.x - minimum.x) > (maximum.z - minimum.z) * 1.15f);
+    if (swapXZ) {
+        for (RawGltfPrimitive& raw : rawPrimitives) {
+            if (raw.isWheel) {
+                raw.wheelPivot = {-raw.wheelPivot.z, raw.wheelPivot.y, raw.wheelPivot.x};
+            }
+            for (Vertex3D& v : raw.vertices) {
+                const float ox = v.pos[0];
+                const float oz = v.pos[2];
+                v.pos[0] = -oz;
+                v.pos[2] = ox;
+                const float nx = v.normal[0];
+                const float nz = v.normal[2];
+                v.normal[0] = -nz;
+                v.normal[2] = nx;
+            }
+        }
+        minimum = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+        maximum = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+        for (const RawGltfPrimitive& primitive : rawPrimitives) {
+            for (const Vertex3D& vertex : primitive.vertices) {
+                minimum.x = std::min(minimum.x, vertex.pos[0]);
+                minimum.y = std::min(minimum.y, vertex.pos[1]);
+                minimum.z = std::min(minimum.z, vertex.pos[2]);
+                maximum.x = std::max(maximum.x, vertex.pos[0]);
+                maximum.y = std::max(maximum.y, vertex.pos[1]);
+                maximum.z = std::max(maximum.z, vertex.pos[2]);
+            }
+        }
+    }
     const Vec3 extent{
         std::max(maximum.x - minimum.x, 1.0e-5f),
         std::max(maximum.y - minimum.y, 1.0e-5f),
@@ -1676,7 +1708,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
         }
 }
 
-    if (frameNumber_ > 0 && frameNumber_ % 60u == 0u) {
+    if (frameNumber_ > 0 && frameNumber_ % 180u == 0u && gltfModels_.size() > 38u) {
         bool hasExpiredModels = false;
         for (const auto& model : gltfModels_) {
             if (frameNumber_ - model.second.lastUsedFrame > 180u) {
@@ -1874,11 +1906,12 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             pc.albedoRoughness[3] = primitive.roughness;
             pc.metallicEmissiveWindTime[0] = primitive.metallic;
             pc.metallicEmissiveWindTime[1] = primitive.emissive;
+                pc.metallicEmissiveWindTime[2] = primitive.isWheel ? 0.0f : clampf((100.0f - vehicle.health) * 0.01f, 0.0f, 1.0f);
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
-            pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
-            pc.camXZSunMat[3] = static_cast<float>(MaterialType4K::CarClearcoat4K);
+            pc.camXZSunMat[2] = std::max(1.70f, dayFactor * 2.4f);
+            pc.camXZSunMat[3] = static_cast<float>(primitive.isWheel ? MaterialType4K::RubberTire4K : MaterialType4K::CarClearcoat4K);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(PushConstants3D), &pc);
