@@ -432,7 +432,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     // 3. 24/7 Petrol Station + 4 Pump Islands + Canopy + Office (10 meshes)
     push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
             {31.8f, 4.0f, -31.2f}, {40.0f, 8.0f, 32.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f,
-            0.0f, 0.0f, "gas_station_4k.glb", true);
+            0.0f, 0.0f, "ny_blvd_city.glb", true);
     push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
          {45.8f, 2.4f, -31.2f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
     for (int p = 0; p < 4; ++p) {
@@ -446,7 +446,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     // 4. Downtown landmarks, the East Tunnel, and beachfront / boulevard connectors.
     push("Main_Town_Diner", "Downtown", MeshKind::Landmark,
             {-18.0f, 3.0f, 35.0f}, {16.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f,
-            0.05f, 0.0f, 0.0f, "main_town_diner.glb", true);
+            0.05f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
     push("City_Stadium_Landmark", "Downtown", MeshKind::Landmark,
          {70.0f, 5.0f, 0.0f}, {36.0f, 10.0f, 28.0f}, {0.22f, 0.34f, 0.48f}, 0.4f,
          0.15f, 0.0f, 0.0f, "modern_stadium.glb", true);
@@ -472,7 +472,7 @@ void DriveVerseGame::buildStaticCityWorld() {
          {-38.0f, 1.8f, 120.0f}, {16.0f, 3.6f, 8.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
         push("City_Bus_Shelter", "Downtown", MeshKind::Landmark,
             {38.0f, 1.5f, 112.0f}, {5.0f, 3.0f, 2.5f}, {0.30f, 0.48f, 0.58f}, 0.48f,
-            0.15f, 0.0f, 0.0f, "shelter.glb", true);
+            0.15f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
         push("City_Clinic_Doctor", "Downtown", MeshKind::Landmark,
             {-58.0f, 0.9f, -42.0f}, {0.65f, 1.8f, 0.50f}, {0.92f, 0.92f, 0.94f}, 0.7f,
             0.0f, 0.0f, 0.0f, "source/Doctor.glb", true);
@@ -502,15 +502,15 @@ void DriveVerseGame::buildStaticCityWorld() {
         float h = 16.0f + static_cast<float>((v * 7) % 24);
         push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
                {x, h * 0.5f, z}, {14.0f, h, 14.0f}, {0.48f, 0.46f, 0.42f}, 0.9f,
-               0.05f, 0.0f, 0.0f, "minecraft_city_3d.glb");
+               0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
         push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
                {x, h + 2.0f, z}, {16.0f, 4.0f, 16.0f}, {0.22f, 0.62f, 0.24f}, 0.85f,
-               0.05f, 0.0f, 0.0f, "minecraft_city_3d.glb");
+               0.05f, 0.0f, 0.0f, "cathedral_mc.glb");
     }
         push("MinecraftCity_Model", "MinecraftCity", MeshKind::VoxelTower,
             {0.0f, 25.0f, -1220.0f}, {140.0f, 50.0f, 140.0f},
              {0.48f, 0.46f, 0.42f}, 0.9f, 0.05f, 0.0f, 0.0f,
-            "minecraft_city_3d.glb", true);
+            "cathedral_mc.glb", true);
 
     // Ocean lanes and the 300 m bridge to the Ellora Caves / Moai island.
     push("NorthBridge_Ocean", "NorthBridge", MeshKind::River,
@@ -1400,8 +1400,10 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         const VehicleSpec& spec = catalog_[static_cast<size_t>(v.specIndex)];
         if (overlapsBuilding(staticMeshes_, v.position,
                              spec.dimensions.x * 0.5f, spec.dimensions.z * 0.5f)) {
+            const float wallDmg = clampf(std::abs(v.speedKmh) * 0.35f, 4.0f, 42.0f);
+            v.health = std::max(0.0f, v.health - wallDmg);
             v.position = previousPosition;
-            v.speedKmh = 0.0f;
+            v.speedKmh = -v.speedKmh * 0.22f;
             v.velocity = {};
         }
         v.wheelSpinRad += (speedMps / 0.34f) * dt;
@@ -1426,10 +1428,14 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
                 float push = (minDist - dist) * 0.5f;
                 vehicles_[a].position = vehicles_[a].position - n * push;
                 vehicles_[b].position = vehicles_[b].position + n * push;
-                vehicles_[a].speedKmh *= 0.55f;
-                vehicles_[b].speedKmh *= 0.55f;
-                vehicles_[a].health = std::max(0.0f, vehicles_[a].health - 6.0f);
-                vehicles_[b].health = std::max(0.0f, vehicles_[b].health - 6.0f);
+                const float impactForce = std::abs(vehicles_[a].speedKmh - vehicles_[b].speedKmh);
+                vehicles_[a].speedKmh *= 0.42f;
+                vehicles_[b].speedKmh *= 0.42f;
+                vehicles_[a].yawRad += (vehicles_[b].position.x >= vehicles_[a].position.x ? -0.14f : 0.14f) * clampf(impactForce / 60.0f, 0.15f, 1.0f);
+                vehicles_[b].yawRad += (vehicles_[a].position.x >= vehicles_[b].position.x ? -0.14f : 0.14f) * clampf(impactForce / 60.0f, 0.15f, 1.0f);
+                const float dmg = clampf(8.0f + impactForce * 0.35f, 8.0f, 38.0f);
+                vehicles_[a].health = std::max(0.0f, vehicles_[a].health - dmg);
+                vehicles_[b].health = std::max(0.0f, vehicles_[b].health - dmg);
             }
         }
     }
