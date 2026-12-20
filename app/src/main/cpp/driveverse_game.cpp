@@ -237,16 +237,16 @@ void DriveVerseGame::buildVehicleCatalog() {
         210.0f, 6, 0.34f, 6.0f, 6200.0f, {1.85f, 1.46f, 4.93f}, {0.95f, 0.72f, 0.05f}, 1700000, false, false, true);
     add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "city_taxi.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::OpenSide, DriveSide::RHD,
-        65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.30f, 1.71f, 2.64f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
+        65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.82f, 1.48f, 4.65f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
     add("laksana_sr2_bus", "Laksana SR2 Coach Bus", "laksana_sr2_bus.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::CoachPneumatic, DriveSide::RHD,
         110.0f, 6, 0.48f, 3.2f, 2800.0f, {2.55f, 3.70f, 12.00f}, {0.14f, 0.38f, 0.74f}, 8500000);
     add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "nissan_r34_ff.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::NoneMotorcycle, DriveSide::Center,
-        299.0f, 6, 0.16f, 11.5f, 14000.0f, {0.75f, 1.18f, 2.08f}, {0.18f, 0.80f, 0.18f}, 1679000);
+        299.0f, 6, 0.16f, 11.5f, 14000.0f, {1.82f, 1.36f, 4.60f}, {0.18f, 0.80f, 0.18f}, 1679000);
     add("maruti_alto_800", "Maruti Alto 800", "tata_tiago.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
-        140.0f, 5, 0.38f, 4.4f, 6000.0f, {1.49f, 1.48f, 3.44f}, {0.88f, 0.89f, 0.91f}, 450000);
+        140.0f, 5, 0.38f, 4.4f, 6000.0f, {1.68f, 1.54f, 3.77f}, {0.88f, 0.89f, 0.91f}, 450000);
     add("tata_tiago", "Tata Tiago", "tata_tiago.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         150.0f, 5, 0.36f, 4.9f, 6000.0f, {1.68f, 1.54f, 3.77f}, {0.82f, 0.18f, 0.14f}, 680000);
@@ -270,7 +270,7 @@ void DriveVerseGame::buildVehicleCatalog() {
         290.0f, 7, 0.18f, 9.9f, 7500.0f, {1.94f, 1.40f, 4.81f}, {0.09f, 0.13f, 0.22f}, 0, true);
     add("city_ambulance_108", "City Ambulance 108", "toyota_alphard_2025.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
-        145.0f, 5, 0.40f, 4.6f, 4500.0f, {2.05f, 2.55f, 5.50f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
+        145.0f, 5, 0.40f, 4.6f, 4500.0f, {1.88f, 1.98f, 5.05f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
 }
 
 // ============================================================================
@@ -308,9 +308,11 @@ void DriveVerseGame::buildStaticCityWorld() {
                 break;
             case MeshKind::Building:
             case MeshKind::Landmark:
-            case MeshKind::PetrolStation:
             case MeshKind::StadiumWall:
                 m.materialType = MaterialType4K::GlassSkyscraper4K;
+                break;
+            case MeshKind::PetrolStation:
+                m.materialType = MaterialType4K::CarClearcoat4K;
                 break;
             case MeshKind::StadiumTurf:
             case MeshKind::ForestGrassPatch:
@@ -440,18 +442,35 @@ void DriveVerseGame::buildStaticCityWorld() {
         }
     }
 
-    // 3. 24/7 Petrol Station cleanly placed on block (+40, -40)
+    // 3. 24/7 DriveVerse 3D Petrol Station on block (+40, -40) + Connecting Roads to Main Avenues
+    push("PetrolStation_Forecourt", "PetrolStation", MeshKind::Road,
+         {40.0f, 0.03f, -40.0f}, {42.0f, 0.08f, 36.0f}, {0.14f, 0.15f, 0.18f}, 0.55f);
+    push("PetrolStation_WestDriveway", "PetrolStation", MeshKind::Road,
+         {14.0f, 0.03f, -40.0f}, {22.0f, 0.08f, 12.0f}, {0.13f, 0.14f, 0.17f}, 0.55f);
+    push("PetrolStation_SouthDriveway", "PetrolStation", MeshKind::Road,
+         {40.0f, 0.03f, -15.0f}, {12.0f, 0.08f, 24.0f}, {0.13f, 0.14f, 0.17f}, 0.55f);
+    push("PetrolStation_EntryLineW", "PetrolStation", MeshKind::Road,
+         {14.0f, 0.08f, -40.0f}, {18.0f, 0.02f, 0.35f}, {0.96f, 0.78f, 0.14f}, 0.40f);
+    push("PetrolStation_EntryLineS", "PetrolStation", MeshKind::Road,
+         {40.0f, 0.08f, -15.0f}, {0.35f, 0.02f, 18.0f}, {0.96f, 0.78f, 0.14f}, 0.40f);
     push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
-         {40.0f, 4.0f, -40.0f}, {32.0f, 8.0f, 26.0f}, {0.90f, 0.16f, 0.12f}, 0.4f, 0.2f,
-         0.0f, 0.0f, "ny_blvd_city.glb", true);
+         {40.0f, 5.4f, -40.0f}, {22.0f, 1.1f, 15.0f}, {0.88f, 0.12f, 0.10f}, 0.25f, 0.35f, 0.20f);
+    push("PetrolStation_CanopyTrim", "PetrolStation", MeshKind::PetrolStation,
+         {40.0f, 4.75f, -40.0f}, {22.2f, 0.30f, 15.2f}, {0.96f, 0.96f, 0.98f}, 0.20f, 0.15f, 0.45f);
     push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
-         {52.0f, 2.4f, -40.0f}, {8.0f, 4.8f, 12.0f}, {0.92f, 0.92f, 0.94f}, 0.5f);
+         {54.0f, 2.5f, -40.0f}, {9.0f, 5.0f, 16.0f}, {0.92f, 0.93f, 0.95f}, 0.35f, 0.10f);
+    push("PetrolStation_ShopGlass", "PetrolStation", MeshKind::Building,
+         {49.4f, 2.1f, -40.0f}, {0.4f, 3.2f, 12.0f}, {0.20f, 0.55f, 0.80f}, 0.10f, 0.70f, 0.35f);
+    push("PetrolStation_PriceTotem", "PetrolStation", MeshKind::PetrolStation,
+         {19.0f, 4.2f, -31.0f}, {1.6f, 8.4f, 0.9f}, {0.92f, 0.15f, 0.12f}, 0.25f, 0.30f, 0.55f);
     for (int p = 0; p < 4; ++p) {
-        float px = 31.0f + static_cast<float>(p) * 5.0f;
+        float px = 31.0f + static_cast<float>(p) * 5.2f;
+        push("PetrolIsland_" + std::to_string(p + 1), "PetrolStation", MeshKind::Cathedral,
+             {px, 0.18f, -40.0f}, {2.4f, 0.36f, 4.4f}, {0.72f, 0.74f, 0.78f}, 0.75f);
         push("PetrolPump_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 1.1f, -40.0f}, {1.2f, 2.2f, 0.9f}, {0.95f, 0.65f, 0.08f}, 0.35f, 0.3f);
+             {px, 1.35f, -40.0f}, {1.1f, 2.1f, 0.85f}, {0.96f, 0.62f, 0.06f}, 0.25f, 0.45f, 0.18f);
         push("PetrolPillar_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 2.6f, -46.0f + (p % 2) * 12.0f}, {0.6f, 5.2f, 0.6f}, {0.85f, 0.85f, 0.88f}, 0.4f);
+             {px, 2.7f, -45.5f + (p % 2) * 11.0f}, {0.55f, 5.4f, 0.55f}, {0.88f, 0.90f, 0.94f}, 0.22f, 0.75f);
     }
 
     // 4. Cleanly spaced Downtown landmarks (each on its own dedicated city block)
