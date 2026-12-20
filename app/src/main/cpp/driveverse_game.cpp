@@ -32,13 +32,25 @@ float worldGroundHeight(const Vec3& position) {
 bool overlapsBuilding(const std::vector<StaticMesh>& meshes, const Vec3& position,
                       float halfWidth, float halfDepth) {
     for (const StaticMesh& mesh : meshes) {
-        if (mesh.kind != MeshKind::Building) continue;
+        if (mesh.kind != MeshKind::Building || mesh.collapseProgress > 0.70f) continue;
         if (std::fabs(position.x - mesh.position.x) < halfWidth + mesh.scale.x * 0.5f &&
             std::fabs(position.z - mesh.position.z) < halfDepth + mesh.scale.z * 0.5f) {
             return true;
         }
     }
     return false;
+}
+
+StaticMesh* findOverlappingBuilding(std::vector<StaticMesh>& meshes, const Vec3& position,
+                                    float halfWidth, float halfDepth) {
+    for (StaticMesh& mesh : meshes) {
+        if (mesh.kind != MeshKind::Building || mesh.collapseProgress > 0.70f) continue;
+        if (std::fabs(position.x - mesh.position.x) < halfWidth + mesh.scale.x * 0.5f &&
+            std::fabs(position.z - mesh.position.z) < halfDepth + mesh.scale.z * 0.5f) {
+            return &mesh;
+        }
+    }
+    return nullptr;
 }
 }  // namespace
 
@@ -1303,6 +1315,7 @@ void DriveVerseGame::update(float dt, const InputState& input) {
     }
 
     stepVehiclesAndCollisions(dt, input);
+    stepDestructionAndDebris(dt);
     stepHandIKDoor(dt);
     stepNPCs(dt);
     stepFootball(dt);
@@ -1366,13 +1379,21 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         v.position = v.position + v.velocity * dt;
         v.position.y = worldGroundHeight(v.position);
         const VehicleSpec& spec = catalog_[static_cast<size_t>(v.specIndex)];
-        if (overlapsBuilding(staticMeshes_, v.position,
+        if (StaticMesh* hitBuilding = findOverlappingBuilding(staticMeshes_, v.position,
                              spec.dimensions.x * 0.5f, spec.dimensions.z * 0.5f)) {
-            const float wallDmg = clampf(std::abs(v.speedKmh) * 0.35f, 4.0f, 42.0f);
+            const float impactSpeed = std::abs(v.speedKmh);
+            const float wallDmg = clampf(impactSpeed * 0.35f, 4.0f, 42.0f);
             v.health = std::max(0.0f, v.health - wallDmg);
-            v.position = previousPosition;
-            v.speedKmh = -v.speedKmh * 0.22f;
-            v.velocity = {};
+            if (impactSpeed >= 24.0f) {
+                damageBuildingAtImpact(*hitBuilding, v.position, impactSpeed);
+            }
+            if (hitBuilding->collapsing && impactSpeed >= 85.0f) {
+                v.speedKmh *= 0.48f;
+            } else {
+                v.position = previousPosition;
+                v.speedKmh = -v.speedKmh * 0.22f;
+                v.velocity = {};
+            }
         }
         v.wheelSpinRad += (speedMps / 0.34f) * dt;
 
@@ -1406,6 +1427,123 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
                 vehicles_[b].health = std::max(0.0f, vehicles_[b].health - dmg);
             }
         }
+    }
+}
+
+void DriveVerseGame::damageBuildingAtImpact(StaticMesh& building, const Vec3& impactPos,
+                                            float impactSpeedKmh) {
+    if (building.originalHeight <= 0.01f) building.originalHeight = building.scale.y;
+    const float dmg = clampf(impactSpeedKmh * 0.72f, 18.0f, 85.0f);
+    building.integrity = std::max(0.0f, building.integrity - dmg);
+    building.albedo = building.albedo * 0.88f;
+
+    auto spawnBurst = [&](const Vec3& center, int count, float blastSpeed, bool heavyCollapse) {
+        constexpr size_t kMaxDebris = 120u;
+        for (int k = 0; k < count; ++k) {
+            if (debris_.size() >= kMaxDebris) debris_.erase(debris_.begin());
+            DebrisChunk d{};
+            const float angle = nextRand01() * 6.283185f;
+            const float rad = (heavyCollapse ? 8.0f : 2.5f) * nextRand01();
+            d.position = {center.x + std::cos(angle) * rad,
+                          std::max(0.6f, center.y + nextRand01() * (heavyCollapse ? 10.0f : 4.5f)),
+                          center.z + std::sin(angle) * rad};
+            const float spd = blastSpeed * (0.45f + nextRand01() * 0.95f);
+            d.velocity = {std::cos(angle) * spd,
+                          (heavyCollapse ? 5.5f : 3.2f) + nextRand01() * blastSpeed * 0.65f,
+                          std::sin(angle) * spd};
+            d.yawRad = angle;
+            d.spinRate = (nextRand01() - 0.5f) * 9.0f;
+            d.isDust = (k % 4 == 0);
+            d.isGlass = (!d.isDust && k % 3 == 0);
+            if (d.isDust) {
+                const float s = (heavyCollapse ? 2.4f : 1.4f) + nextRand01() * 1.8f;
+                d.scale = {s, s, s};
+                d.albedo = {0.68f, 0.64f, 0.58f};
+                d.velocity.y = 2.0f + nextRand01() * 3.0f;
+                d.lifetime = 3.8f + nextRand01() * 2.0f;
+            } else if (d.isGlass) {
+                d.scale = {0.75f + nextRand01() * 1.1f, 0.14f, 0.75f + nextRand01() * 1.1f};
+                d.albedo = {0.22f, 0.72f, 0.96f};
+                d.lifetime = 8.5f + nextRand01() * 3.0f;
+            } else {
+                const float s = (heavyCollapse ? 1.4f : 0.75f) + nextRand01() * 1.4f;
+                d.scale = {s, s * (0.45f + nextRand01() * 0.55f), s};
+                d.albedo = {0.34f + nextRand01() * 0.16f, 0.36f + nextRand01() * 0.14f, 0.40f + nextRand01() * 0.14f};
+                d.lifetime = 9.5f + nextRand01() * 3.5f;
+            }
+            debris_.push_back(d);
+        }
+    };
+
+    spawnBurst(impactPos, 16, clampf(impactSpeedKmh * 0.16f, 6.0f, 18.0f), false);
+
+    if (!building.collapsing && (building.integrity <= 40.0f || impactSpeedKmh >= 110.0f)) {
+        const float bx = building.position.x;
+        const float bz = building.position.z;
+        for (StaticMesh& m : staticMeshes_) {
+            if ((m.kind == MeshKind::Building || m.kind == MeshKind::Landmark) &&
+                std::fabs(m.position.x - bx) < 3.0f &&
+                std::fabs(m.position.z - bz) < 3.0f) {
+                if (m.originalHeight <= 0.01f) m.originalHeight = m.scale.y;
+                m.collapsing = true;
+                m.integrity = 0.0f;
+            }
+        }
+        spawnBurst({bx, 4.0f, bz}, 28, 16.0f, true);
+    }
+}
+
+void DriveVerseGame::stepDestructionAndDebris(float dt) {
+    for (StaticMesh& m : staticMeshes_) {
+        if (!m.collapsing || m.collapseProgress >= 1.0f) continue;
+        if (m.originalHeight <= 0.01f) m.originalHeight = m.scale.y;
+        m.collapseProgress = std::min(1.0f, m.collapseProgress + dt * 0.48f);
+        const float targetH = std::max(1.4f, m.originalHeight * (1.0f - m.collapseProgress * 0.92f));
+        m.scale.y = targetH;
+        m.position.y = targetH * 0.5f;
+        m.yawRad += dt * 0.18f * (1.0f - m.collapseProgress);
+        if (m.collapseProgress > 0.15f && m.collapseProgress < 0.85f &&
+            debris_.size() < 110u && nextRand01() < dt * 8.0f) {
+            DebrisChunk d{};
+            const float a = nextRand01() * 6.283185f;
+            d.position = {m.position.x + std::cos(a) * m.scale.x * 0.45f,
+                          targetH * 0.85f,
+                          m.position.z + std::sin(a) * m.scale.z * 0.45f};
+            d.velocity = {std::cos(a) * 5.0f, 1.5f + nextRand01() * 3.0f, std::sin(a) * 5.0f};
+            d.scale = {1.3f, 0.9f, 1.3f};
+            d.albedo = {0.42f, 0.40f, 0.38f};
+            d.spinRate = 4.5f;
+            d.lifetime = 7.0f;
+            debris_.push_back(d);
+        }
+    }
+
+    for (size_t i = 0; i < debris_.size(); ) {
+        DebrisChunk& d = debris_[i];
+        d.age += dt;
+        if (d.age >= d.lifetime) {
+            debris_[i] = debris_.back();
+            debris_.pop_back();
+            continue;
+        }
+        if (d.isDust) {
+            d.position = d.position + d.velocity * dt;
+            d.velocity = d.velocity * std::max(0.0f, 1.0f - dt * 1.4f);
+            d.scale = d.scale * (1.0f + dt * 0.55f);
+        } else {
+            d.velocity.y -= 18.5f * dt;
+            d.position = d.position + d.velocity * dt;
+            d.yawRad += d.spinRate * dt;
+            const float groundY = d.scale.y * 0.5f;
+            if (d.position.y < groundY) {
+                d.position.y = groundY;
+                d.velocity.y = -d.velocity.y * 0.32f;
+                d.velocity.x *= 0.68f;
+                d.velocity.z *= 0.68f;
+                d.spinRate *= 0.65f;
+            }
+        }
+        ++i;
     }
 }
 
@@ -1698,6 +1836,17 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     }
 
     // 6. Main character model slot plus a procedural fallback when no optional model is found.
+    // Aegis-style Destructible Building Debris, Shattered Glass & Dust Clouds
+    for (const DebrisChunk& d : debris_) {
+        const float remain = d.lifetime - d.age;
+        const float fadeScale = remain < 2.0f ? clampf(remain * 0.5f, 0.05f, 1.0f) : 1.0f;
+        const MaterialType4K mat = d.isGlass ? MaterialType4K::GlassSkyscraper4K
+                                             : (d.isDust ? MaterialType4K::Sand4K : MaterialType4K::VoxelBlock4K);
+        outBoxes.push_back({d.position, d.scale * fadeScale, d.yawRad, d.albedo,
+                            d.isGlass ? 0.10f : 0.86f, d.isGlass ? 0.72f : 0.08f,
+                            0.0f, 0.0f, mat, 0.0f});
+    }
+
     if (player_.activeVehicleIndex < 0) {
         const float cy = std::cos(player_.yawRad);
         const float sy = std::sin(player_.yawRad);
