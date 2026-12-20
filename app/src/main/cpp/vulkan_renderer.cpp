@@ -1383,7 +1383,7 @@ bool VulkanRenderer::createTextureResources() {
     samplerCI.maxLod = VK_LOD_CLAMP_NONE;
     samplerCI.anisotropyEnable = samplerAnisotropySupported_ ? VK_TRUE : VK_FALSE;
     samplerCI.maxAnisotropy = samplerAnisotropySupported_
-        ? std::min(4.0f, samplerAnisotropyLimit_) : 1.0f;
+        ? std::min(8.0f, samplerAnisotropyLimit_) : 1.0f;
     if (vkCreateSampler(device_, &samplerCI, nullptr, &textureSampler_) != VK_SUCCESS) return false;
 
     VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096};
@@ -1516,6 +1516,56 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             }
         }
     }
+    bool flipForward180 = (assetFile == "lucia.glb");
+    if (isVehicleAsset) {
+        const float midZ = 0.5f * (minimum.z + maximum.z);
+        const float halfZ = std::max(0.5f * (maximum.z - minimum.z), 1.0e-5f);
+        double frontSumY = 0.0, rearSumY = 0.0;
+        size_t frontCount = 0, rearCount = 0;
+        for (const RawGltfPrimitive& primitive : rawPrimitives) {
+            for (const Vertex3D& v : primitive.vertices) {
+                if (v.pos[2] > midZ + halfZ * 0.35f) {
+                    frontSumY += v.pos[1];
+                    ++frontCount;
+                } else if (v.pos[2] < midZ - halfZ * 0.35f) {
+                    rearSumY += v.pos[1];
+                    ++rearCount;
+                }
+            }
+        }
+        if (frontCount > 0 && rearCount > 0) {
+            const double frontAvgY = frontSumY / static_cast<double>(frontCount);
+            const double rearAvgY = rearSumY / static_cast<double>(rearCount);
+            if (frontAvgY > rearAvgY + static_cast<double>(maximum.y - minimum.y) * 0.03) {
+                flipForward180 = true;
+            }
+        }
+    }
+    if (flipForward180) {
+        for (RawGltfPrimitive& raw : rawPrimitives) {
+            if (raw.isWheel) {
+                raw.wheelPivot = {-raw.wheelPivot.x, raw.wheelPivot.y, -raw.wheelPivot.z};
+            }
+            for (Vertex3D& v : raw.vertices) {
+                v.pos[0] = -v.pos[0];
+                v.pos[2] = -v.pos[2];
+                v.normal[0] = -v.normal[0];
+                v.normal[2] = -v.normal[2];
+            }
+        }
+        minimum = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+        maximum = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+        for (const RawGltfPrimitive& primitive : rawPrimitives) {
+            for (const Vertex3D& vertex : primitive.vertices) {
+                minimum.x = std::min(minimum.x, vertex.pos[0]);
+                minimum.y = std::min(minimum.y, vertex.pos[1]);
+                minimum.z = std::min(minimum.z, vertex.pos[2]);
+                maximum.x = std::max(maximum.x, vertex.pos[0]);
+                maximum.y = std::max(maximum.y, vertex.pos[1]);
+                maximum.z = std::max(maximum.z, vertex.pos[2]);
+            }
+        }
+    }
     const Vec3 extent{
         std::max(maximum.x - minimum.x, 1.0e-5f),
         std::max(maximum.y - minimum.y, 1.0e-5f),
@@ -1580,20 +1630,29 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             };
             raw.isFrontWheel = raw.wheelPivot.z > 0.0f;
         }
+        const bool uniformCharScale = (assetFile == "lucia.glb");
+        const float charScale = targetDimensions.y / extent.y;
+        const Vec3 mid{0.5f * (minimum.x + maximum.x), 0.5f * (minimum.y + maximum.y), 0.5f * (minimum.z + maximum.z)};
         for (Vertex3D& vertex : raw.vertices) {
             const float x = vertex.pos[0];
             const float y = vertex.pos[1];
             const float z = vertex.pos[2];
-            vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x;
-            vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y;
-            vertex.pos[2] = ((z - minimum.z) / extent.z - 0.5f) * targetDimensions.z;
-            Vec3 normal{vertex.normal[0] * extent.x / targetDimensions.x,
-                        vertex.normal[1] * extent.y / targetDimensions.y,
-                        vertex.normal[2] * extent.z / targetDimensions.z};
-            normal = normalize(normal);
-            vertex.normal[0] = normal.x;
-            vertex.normal[1] = normal.y;
-            vertex.normal[2] = normal.z;
+            if (uniformCharScale) {
+                vertex.pos[0] = (x - mid.x) * charScale;
+                vertex.pos[1] = (y - mid.y) * charScale;
+                vertex.pos[2] = (z - mid.z) * charScale;
+            } else {
+                vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x;
+                vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y;
+                vertex.pos[2] = ((z - minimum.z) / extent.z - 0.5f) * targetDimensions.z;
+                Vec3 normal{vertex.normal[0] * extent.x / targetDimensions.x,
+                            vertex.normal[1] * extent.y / targetDimensions.y,
+                            vertex.normal[2] * extent.z / targetDimensions.z};
+                normal = normalize(normal);
+                vertex.normal[0] = normal.x;
+                vertex.normal[1] = normal.y;
+                vertex.normal[2] = normal.z;
+            }
         }
 
         GltfPrimitiveResource primitive;
