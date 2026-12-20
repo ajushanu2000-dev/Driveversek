@@ -157,6 +157,23 @@ struct StaticMesh {
     float windStrength = 0.0f;
     std::string assetFile;
     bool assetModelInstance = false;
+    float integrity = 100.0f;
+    bool collapsing = false;
+    float collapseProgress = 0.0f;
+    float originalHeight = 0.0f;
+};
+
+struct DebrisChunk {
+    Vec3 position;
+    Vec3 velocity;
+    Vec3 scale{0.7f, 0.7f, 0.7f};
+    Vec3 albedo{0.36f, 0.42f, 0.50f};
+    float yawRad = 0.0f;
+    float spinRate = 3.0f;
+    float age = 0.0f;
+    float lifetime = 9.0f;
+    bool isDust = false;
+    bool isGlass = false;
 };
 
 struct PointLight {
@@ -492,6 +509,8 @@ private:
 
     void stepVehicleTransmission(VehicleInstance& veh, float throttle, float dt);
     void stepVehiclesAndCollisions(float dt, const InputState& input);
+    void damageBuildingAtImpact(StaticMesh& building, const Vec3& impactPos, float impactSpeedKmh);
+    void stepDestructionAndDebris(float dt);
     void stepHandIKDoor(float dt);
     void stepNPCs(float dt);
     void stepFootball(float dt);
@@ -504,6 +523,7 @@ private:
     std::vector<VehicleSpec> catalog_;
     std::vector<VehicleInstance> vehicles_;
     std::vector<StaticMesh> staticMeshes_;
+    std::vector<DebrisChunk> debris_;
     std::vector<PointLight> lights_;
     std::vector<WalkingNPC> npcs_;
     FootballMatchState football_;
