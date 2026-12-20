@@ -413,12 +413,18 @@ void DriveVerseGame::buildStaticCityWorld() {
             if (isLandmarkBlock) continue;
             ++skyIdx;
             const float h = 38.0f + static_cast<float>((skyIdx * 19) % 56);
+            // Multi-tier native C++ Vulkan 3D Curtain-Wall Skyscraper (lobby plinth + main tower + stepped crown + spire)
+            push("SkyscraperLobby_" + std::to_string(skyIdx), "Downtown", MeshKind::Landmark,
+                 {x, 3.5f, z}, {32.0f, 7.0f, 32.0f}, {0.82f, 0.78f, 0.70f}, 0.45f, 0.20f);
             push("Skyscraper_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
-                 {x, h * 0.5f, z}, {28.0f, h, 28.0f},
-                 {0.30f + 0.02f * (skyIdx % 5), 0.36f + 0.02f * (skyIdx % 4), 0.46f},
-                 0.22f, 0.45f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
+                     {x, h * 0.5f, z}, {28.0f, h, 28.0f},
+                {0.18f + 0.03f * (skyIdx % 4), 0.42f + 0.04f * (skyIdx % 3), 0.64f},
+                0.12f, 0.65f);
+            push("SkyscraperCrown_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
+                     {x, h + 5.0f, z}, {19.0f, 10.0f, 19.0f},
+                {0.14f, 0.36f, 0.58f}, 0.10f, 0.72f);
             push("SkyscraperSpire_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
-                 {x, h + 4.5f, z}, {4.0f, 9.0f, 4.0f}, {0.65f, 0.70f, 0.76f}, 0.25f, 0.75f);
+                     {x, h + 14.5f, z}, {3.2f, 9.0f, 3.2f}, {0.72f, 0.78f, 0.85f}, 0.20f, 0.85f);
         }
     }
 
