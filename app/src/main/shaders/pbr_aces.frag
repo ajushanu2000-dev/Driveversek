@@ -134,7 +134,7 @@ void main() {
         // EXACT HTML 4K Curtain-Wall Skyscraper Glass Facade (create4KSkyscraperCurtainGlassTex)
         if (abs(N.y) > 0.65) {
             // Crisp dark concrete rooftop deck with gravel texture
-            albedo = vec3(0.14, 0.16, 0.20) * mix(0.9, 1.1, hash31(floor(fragTexCoord * 24.0)));
+            albedo = vec3(0.14, 0.16, 0.20) * mix(0.9, 1.1, hash31(vec3(floor(fragTexCoord * 24.0), 0.0)));
             roughness = 0.72;
             metallic = 0.18;
         } else {
