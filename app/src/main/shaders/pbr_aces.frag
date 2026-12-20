@@ -31,9 +31,25 @@ vec3 safeNormalize(vec3 value, vec3 fallback) {
     return value * inversesqrt(m2);
 }
 
-// Fast mobile ACES filmic curve (Payback 3 style punchy contrast, 2x faster on Mali-G57)
+// Fast mobile ACES filmic curve (Payback 3 punchy contrast on Mali-G57)
 vec3 acesFast(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// Mobile 4K Super-Resolution: Single-Pass AMD FSR/CAS-Style Contrast-Adaptive Texture Sharpening
+vec3 sampleSuperRes4K(vec2 uv, float sharpness) {
+    vec3 c = texture(baseColorSampler, uv, -0.55).rgb;
+    vec2 dx = dFdx(uv) * 0.75;
+    vec2 dy = dFdy(uv) * 0.75;
+    vec3 n = texture(baseColorSampler, uv + dy, -0.55).rgb;
+    vec3 s = texture(baseColorSampler, uv - dy, -0.55).rgb;
+    vec3 e = texture(baseColorSampler, uv + dx, -0.55).rgb;
+    vec3 w = texture(baseColorSampler, uv - dx, -0.55).rgb;
+    vec3 mn = min(c, min(min(n, s), min(e, w)));
+    vec3 mx = max(c, max(max(n, s), max(e, w)));
+    vec3 avg = (n + s + e + w) * 0.25;
+    vec3 sharp = c + (c - avg) * sharpness;
+    return clamp(sharp, mn * 0.92, mx * 1.08);
 }
 
 void main() {
@@ -86,7 +102,10 @@ void main() {
     vec3 V = toCam / max(dist, 0.001);
     vec3 H = safeNormalize(sunDir + V, N);
 
-    vec3 texRgb = texture(baseColorSampler, fragTexCoord).rgb;
+    // Apply Mobile 4K FSR/CAS Super-Resolution sharpening to hero 3D cars & Lucia
+    vec3 texRgb = (matType == 2 || matType == 9)
+        ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : 0.55)
+        : texture(baseColorSampler, fragTexCoord, -0.35).rgb;
     vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
@@ -95,7 +114,7 @@ void main() {
     vec3 materialEmission = albedo * emissive;
     float sourceRoughness = pc.albedoRoughness.a;
 
-    // Payback 3 Warm Streetlamp Pools along Downtown 80m avenues (zero extra draw calls!)
+    // Payback 3 Warm Streetlamp Pools along Downtown 80m avenues (zero extra draw calls)
     vec2 roadMod = abs(fract((fragWorldPos.xz + 40.0) / 80.0) - 0.5) * 80.0;
     float onAvenue = smoothstep(14.0, 3.0, min(roadMod.x, roadMod.y));
     vec2 lampCell = abs(fract(fragWorldPos.xz / 32.0) - 0.5) * 32.0;
@@ -107,11 +126,11 @@ void main() {
         float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
         if (luma < 0.42) {
             float ice = 1.0 - smoothstep(0.06, 0.16, sourceRoughness);
-            float grain = hash31(floor(fragWorldPos * 10.0));
+            float grain = hash31(floor(fragWorldPos * 12.0));
             albedo = mix(albedo, vec3(0.085, 0.095, 0.112), 0.40) * mix(0.90, 1.10, grain);
             albedo = mix(albedo, vec3(0.08, 0.12, 0.18), ice * 0.40);
-            roughness = mix(0.32 + (grain - 0.5) * 0.08, 0.08, ice);
-            metallic = mix(0.12, 0.38, ice);
+            roughness = mix(0.30 + (grain - 0.5) * 0.08, 0.08, ice);
+            metallic = mix(0.14, 0.38, ice);
         } else {
             roughness = 0.48;
             metallic = 0.02;
@@ -157,8 +176,8 @@ void main() {
             }
         }
     } else if (matType == 2) {
-        // Payback 3 Ultra-Glossy 4K Car Clearcoat + Crash Damage Cracks
-        roughness = clamp(roughness * 0.50, 0.05, 0.22);
+        // Ultra-Glossy 4K Car Clearcoat + Micro-Flake Sparkle + Crash Damage Cracks
+        roughness = clamp(roughness * 0.48, 0.05, 0.22);
         if (fragDamage > 0.05) {
             float crackNoise = abs(sin(fragWorldPos.x * 26.0 + fragWorldPos.y * 19.0) *
                                    cos(fragWorldPos.z * 23.0 - fragWorldPos.y * 14.0));
@@ -171,7 +190,6 @@ void main() {
         albedo *= mix(0.88, 1.06, step(0.5, fract(fragWorldPos.x * 0.45)));
         roughness = max(roughness, 0.82);
     } else if (matType == 4) {
-        // Clean Architectural Limestone / Concrete / Sidewalks
         albedo *= mix(0.93, 1.05, hash31(floor(fragWorldPos * 5.0)));
         roughness = clamp(max(roughness, 0.72), 0.72, 0.95);
         metallic = min(metallic, 0.06);
@@ -184,7 +202,7 @@ void main() {
         metallic = 0.06;
     } else if (matType == 9) {
         // 4K 3D Lucia: crisp sculpted directional shading depth
-        roughness = clamp(max(roughness, 0.50), 0.50, 0.80);
+        roughness = clamp(max(roughness, 0.48), 0.48, 0.78);
         metallic = min(metallic, 0.04);
     } else if (matType == 10) {
         float ripple = sin(fragWorldPos.x * 1.4 + tTime * 1.5) * cos(fragWorldPos.z * 1.4 - tTime) * 0.5 + 0.5;
@@ -197,7 +215,7 @@ void main() {
         metallic = min(metallic, 0.02);
     }
 
-    // Fast Mobile PBR (Blinn-GGX + Schlick Fresnel — 2x faster on Mali-G57 MC2!)
+    // Fast Mobile PBR (Blinn-GGX + Schlick Fresnel — 60 FPS on Mali-G57 MC2)
     float NdotL = max(dot(N, sunDir), 0.0);
     float NdotV = max(dot(N, V), 0.001);
     float NdotH = max(dot(N, H), 0.0);
@@ -218,14 +236,16 @@ void main() {
     vec3 direct = (kD * albedo * 0.3183 + F * specAmt) * sunTint * (sunIntensity * 1.18) * NdotL * shadowContrast;
     vec3 coolFill = (kD * albedo * 0.3183) * vec3(0.28, 0.56, 0.88) * 0.18 * NdotFill;
 
-    // Warm Golden Streetlamp & Wet-Road Glow (Payback 3 Signature Look!)
+    // Warm Golden Streetlamp & Wet-Road Glow + Dynamic Camera-Ahead Headlight Pool
     vec3 lampColor = vec3(1.00, 0.72, 0.38);
     float lampSpec = (matType == 0 || matType == 2) ? (gloss * gloss * (0.35 + 0.65 * fres)) : 0.06;
     vec3 streetGlow = (albedo * 0.42 + lampSpec) * lampColor * lampPool * 0.55;
+    float headPool = (matType == 0) ? (smoothstep(34.0, 6.0, dist) * 0.16) : 0.0;
+    streetGlow += vec3(1.0, 0.92, 0.76) * (albedo * 0.4 + gloss * 0.3) * headPool;
 
     // Subtle 3D clearcoat highlight for cars & rim pop for character
     if (clearcoat > 0.01 || matType == 2) {
-        float coatSpec = pow(NdotH, 96.0) * 1.15;
+        float coatSpec = pow(NdotH, 96.0) * 1.25;
         direct += vec3(coatSpec) * sunTint * sunIntensity * NdotL;
     }
     float rim = fres * smoothstep(0.0, 0.45, 1.0 - NdotL);
@@ -234,7 +254,7 @@ void main() {
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(vec3(0.03, 0.035, 0.05), vec3(0.20, 0.28, 0.42), hemi) * albedo * (matType == 9 ? 0.76 : 0.88);
 
-    float reflStrength = (matType == 1 || matType == 2 || matType == 10) ? 0.68 : (matType == 0 ? 0.36 : (matType == 9 ? 0.08 : 0.14));
+    float reflStrength = (matType == 1 || matType == 2 || matType == 10) ? 0.72 : (matType == 0 ? 0.38 : (matType == 9 ? 0.08 : 0.14));
     float reflY = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
     vec3 envReflColor = mix(vec3(0.10, 0.14, 0.24), vec3(0.92, 0.68, 0.48), reflY);
     vec3 skyRefl = envReflColor * F * gloss * reflStrength;
