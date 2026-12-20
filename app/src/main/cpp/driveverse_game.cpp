@@ -1712,6 +1712,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         luciaModelSlot.assetFile = "lucia.glb";
         luciaModelSlot.assetModelInstance = true;
         luciaModelSlot.mainCharacter = true;
+        luciaModelSlot.windStrength = player_.moveBlend * (1.0f - player_.fallProgress);
         outBoxes.push_back(std::move(luciaModelSlot));
 
         // Articulated fallback parts are hidden when a character GLB is available.
