@@ -1850,7 +1850,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             if (glbReady) continue;
         }
         const float boxRadius = length(box.scale) * 0.5f;
-        if (boxRadius < 6.0f && length(box.position - camPos) > 85.0f) continue;
+        if (boxRadius < 4.5f && length(box.position - camPos) > 65.0f) continue;
         if (!isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
@@ -1919,9 +1919,9 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
-        if (!box.mainCharacter && length(box.position - camPos) > 160.0f) continue;
+        if (!box.mainCharacter && length(box.position - camPos) > 115.0f) continue;
         if (box.assetFile == "ny_blvd_city.glb") {
-            if (nyBlvdDrawn >= 5) continue;
+            if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
         }
         const Vec3 modelScale{
@@ -1974,6 +1974,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
         }
     }
+    int trafficVehiclesDrawn = 0;
 
     for (const VehicleInstance& vehicle : game.vehicles()) {
         if (vehicle.specIndex < 0 ||
@@ -1982,9 +1983,10 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const auto model = gltfModels_.find(spec.assetFile);
         if (model == gltfModels_.end()) continue;
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
-        if (!vehicle.isPlayerControlled && length(modelCenter - camPos) > 80.0f) continue;
+        if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 8 || length(modelCenter - camPos) > 65.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
                              length(spec.dimensions) * 0.5f)) continue;
+        if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
         const Vec3 modelScale{
             spec.dimensions.x / model->second.targetDimensions.x,
             spec.dimensions.y / model->second.targetDimensions.y,
