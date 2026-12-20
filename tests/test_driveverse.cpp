@@ -147,8 +147,7 @@ int main() {
             hasRaisedSidewalks = hasRaisedSidewalks && mesh.position.y == 0.02f;
         }
         if (mesh.name.find("Skyscraper_") == 0) {
-            hasBuildingGlb = hasBuildingGlb && mesh.assetModelInstance &&
-                             mesh.assetFile == "ny_blvd_city.glb";
+                  hasBuildingGlb = hasBuildingGlb && mesh.materialType == MaterialType4K::GlassSkyscraper4K;
             if (mesh.name.find("SkyscraperSpire_") != 0) ++skyscraperCount;
         }
         if (mesh.name == "MinecraftCity_Dirt_Crossroad") {
