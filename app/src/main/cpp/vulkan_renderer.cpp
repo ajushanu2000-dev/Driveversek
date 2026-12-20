@@ -1790,6 +1790,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                   failedGlbAssets_.find(box.assetFile) == failedGlbAssets_.end();
             if (glbReady) continue;
         }
+        const float boxRadius = length(box.scale) * 0.5f;
+        if (boxRadius < 6.0f && length(box.position - camPos) > 85.0f) continue;
         if (!isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
@@ -1816,6 +1818,39 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                            0, sizeof(PushConstants3D), &pc);
         vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
     }
+    // Grounded 3D Contact Shadow Pads under Lucia & nearby vehicles
+    {
+        auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
+            PushConstants3D spc{};
+            spc.mvp = vp * Mat4::translateRotateScale({pos.x, 0.03f, pos.z}, yaw, size);
+            spc.worldPosYaw[0] = pos.x;
+            spc.worldPosYaw[1] = 0.03f;
+            spc.worldPosYaw[2] = pos.z;
+            spc.worldPosYaw[3] = yaw;
+            spc.metallicEmissiveWindTime[1] = -1.0f;
+            spc.camXZSunMat[0] = camPos.x;
+            spc.camXZSunMat[1] = camPos.z;
+            spc.camXZSunMat[3] = 0.0f;
+            vkCmdPushConstants(cmd, pipelineLayout_,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(PushConstants3D), &spc);
+            vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
+        };
+        if (game.player().activeVehicleIndex < 0) {
+            drawShadowPad(game.player().position, game.player().yawRad, {0.72f, 0.02f, 0.72f});
+        }
+        for (const VehicleInstance& vehicle : game.vehicles()) {
+            if (vehicle.specIndex < 0 || static_cast<size_t>(vehicle.specIndex) >= game.vehicleCatalog().size()) continue;
+            if (!vehicle.isPlayerControlled && length(vehicle.position - camPos) > 75.0f) continue;
+            const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
+            if (!isSphereVisible(frustum, vehicle.position, camPos, length(spec.dimensions) * 0.5f)) continue;
+            drawShadowPad(vehicle.position, vehicle.yawRad, {spec.dimensions.x * 0.92f, 0.02f, spec.dimensions.z * 0.92f});
+        }
+    }
+    VkBuffer lastVb = VK_NULL_HANDLE;
+    VkBuffer lastIb = VK_NULL_HANDLE;
+    VkDescriptorSet lastDs = VK_NULL_HANDLE;
+    int nyBlvdDrawn = 0;
 
     for (const RenderBoxInstance& box : frameInstances_) {
         if (!box.assetModelInstance || box.assetFile.empty()) continue;
@@ -1825,6 +1860,11 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
+        if (!box.mainCharacter && length(box.position - camPos) > 160.0f) continue;
+        if (box.assetFile == "ny_blvd_city.glb") {
+            if (nyBlvdDrawn >= 5) continue;
+            ++nyBlvdDrawn;
+        }
         const Vec3 modelScale{
             box.scale.x / model->second.targetDimensions.x,
             box.scale.y / model->second.targetDimensions.y,
@@ -1834,10 +1874,19 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                                                 modelScale);
         for (const GltfPrimitiveResource& primitive : model->second.primitives) {
             VkDeviceSize modelOffset = 0;
-            vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
-            vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
-                                    0, 1, &primitive.textureSet, 0, nullptr);
+            if (primitive.vertexBuffer != lastVb) {
+                vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
+                lastVb = primitive.vertexBuffer;
+            }
+            if (primitive.indexBuffer != lastIb) {
+                vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+                lastIb = primitive.indexBuffer;
+            }
+            if (primitive.textureSet != lastDs) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                                        0, 1, &primitive.textureSet, 0, nullptr);
+                lastDs = primitive.textureSet;
+            }
             PushConstants3D pc{};
             const Mat4 primitiveTransform = primitive.isWheel
                 ? modelTransform * rotationAroundWheelPivot(
@@ -1854,6 +1903,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             pc.albedoRoughness[3] = primitive.roughness;
             pc.metallicEmissiveWindTime[0] = primitive.metallic;
             pc.metallicEmissiveWindTime[1] = primitive.emissive;
+            pc.metallicEmissiveWindTime[2] = box.windStrength;
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
@@ -1873,6 +1923,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const auto model = gltfModels_.find(spec.assetFile);
         if (model == gltfModels_.end()) continue;
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
+        if (!vehicle.isPlayerControlled && length(modelCenter - camPos) > 80.0f) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
                              length(spec.dimensions) * 0.5f)) continue;
         const Vec3 modelScale{
@@ -1884,10 +1935,19 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                                                 modelScale);
         for (const GltfPrimitiveResource& primitive : model->second.primitives) {
             VkDeviceSize modelOffset = 0;
-            vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
-            vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
-                                    0, 1, &primitive.textureSet, 0, nullptr);
+            if (primitive.vertexBuffer != lastVb) {
+                vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
+                lastVb = primitive.vertexBuffer;
+            }
+            if (primitive.indexBuffer != lastIb) {
+                vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+                lastIb = primitive.indexBuffer;
+            }
+            if (primitive.textureSet != lastDs) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                                        0, 1, &primitive.textureSet, 0, nullptr);
+                lastDs = primitive.textureSet;
+            }
 
             PushConstants3D pc{};
             const float wheelSteer = primitive.isFrontWheel ? vehicle.steerAngleRad : 0.0f;
