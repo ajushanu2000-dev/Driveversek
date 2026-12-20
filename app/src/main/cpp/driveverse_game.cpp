@@ -743,12 +743,14 @@ void DriveVerseGame::spawnVehicles() {
             v.isTrafficAI = false;
         } else {
             int lane = static_cast<int>(i % 5) - 2;
+            const bool northbound = (i % 2 == 0);
             v.aiLaneIndex = lane;
             v.position = {
-                static_cast<float>(lane) * 80.0f + ((i % 2 == 0) ? 4.0f : -4.0f),
+                static_cast<float>(lane) * 80.0f + (northbound ? 4.0f : -4.0f),
                 0.0f,
                 -180.0f + static_cast<float>(i) * 12.0f
             };
+            v.yawRad = northbound ? 0.0f : kPi;
             v.aiTargetSpeedKmh = std::min(55.0f, spec.topSpeedKmh * 0.45f);
             v.isTrafficAI = true;
             v.offeringLift = (i % 3 == 0);
@@ -1361,6 +1363,11 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
             stepVehicleTransmission(v, input.moveForward, dt);
         } else if (v.isTrafficAI) {
             v.headlightsOn = isNight;
+            v.isReversing = false;
+            if (v.speedKmh < 0.0f) v.speedKmh = 0.0f;
+            const float laneYaw = ((i % 2) == 0) ? 0.0f : kPi;
+            const float yawErr = std::atan2(std::sin(laneYaw - v.yawRad), std::cos(laneYaw - v.yawRad));
+            v.yawRad += yawErr * std::min(1.0f, dt * 4.5f);
             float throttle = (v.speedKmh < v.aiTargetSpeedKmh) ? 0.55f : 0.0f;
             stepVehicleTransmission(v, throttle, dt);
             // Keep AI cars on paved avenues and wrap cleanly at city bounds
@@ -1391,7 +1398,7 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
                 v.speedKmh *= 0.48f;
             } else {
                 v.position = previousPosition;
-                v.speedKmh = -v.speedKmh * 0.22f;
+                v.speedKmh = v.isTrafficAI ? 0.0f : (-v.speedKmh * 0.22f);
                 v.velocity = {};
             }
         }
@@ -1861,7 +1868,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         const float walkBounce = std::abs(std::sin(player_.walkCycle)) * 0.04f * player_.moveBlend * (1.0f - player_.fallProgress);
         const float fallDrop = player_.fallProgress * 0.72f;
         RenderBoxInstance luciaModelSlot{player_.position + Vec3{0.0f, 0.90f + walkBounce - fallDrop, 0.0f},
-                                         {0.58f, 1.80f * (1.0f - player_.fallProgress * 0.75f), 0.44f + player_.fallProgress * 1.15f},
+                                         {0.86f, 1.80f * (1.0f - player_.fallProgress * 0.75f), 0.42f + player_.fallProgress * 1.15f},
                                          player_.yawRad, {1.0f, 1.0f, 1.0f}, 0.55f, 0.0f, 0.0f, 0.0f,
                                          MaterialType4K::SkinFabric4K, 0.0f};
         luciaModelSlot.assetFile = "lucia.glb";
