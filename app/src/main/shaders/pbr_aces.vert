@@ -20,13 +20,14 @@ layout(location = 3) out mediump float fragDamage;
 
 void main() {
     vec3 localPos = inPos;
+    vec3 localNormal = inNormal;
     mediump float packed = pc.camXZSunMat.w;
     int matType = int(floor(packed + 0.001));
     mediump float extra = pc.metallicEmissiveWindTime.z;
     float elapsedTime = pc.metallicEmissiveWindTime.w;
     fragDamage = 0.0;
 
-    // Sky Dome: exact unit direction for GTA 6 Vice City sunset gradient & clouds
+    // Sky Dome: exact unit direction for GTA 6 sunset gradient & clouds
     if (matType == 12) {
         fragWorldNormal = vec3(0.0, 1.0, 0.0);
         fragWorldPos = inPos;
@@ -35,56 +36,75 @@ void main() {
         return;
     }
 
-    // Real-time GPU Procedural Walking Style + HTML Spring-Damper Jiggle Physics for Lucia (SkinFabric4K = 9)
+    // True 3D Articulated Joint-Rotation Walk + Spring-Damper Jiggle for Lucia (SkinFabric4K = 9)
+    // lucia.glb normalized localPos: y in [-0.90, +0.90], hip ~ -0.02, shoulder ~ +0.46, arms |x| > 0.19
     if (matType == 9) {
         float speed = clamp(extra, 0.0, 1.0);
-        float stepPhase = elapsedTime * (7.6 + speed * 3.8);
+        float stepPhase = elapsedTime * (7.2 + speed * 3.6);
         float stride = sin(stepPhase);
         float doubleStep = cos(stepPhase * 2.0);
         float sideSign = (localPos.x < 0.0) ? -1.0 : 1.0;
 
-        // 1. Natural relaxed arms (pulls stiff A-pose arms down toward sides cleanly)
-        float armMask = smoothstep(0.11, 0.22, abs(localPos.x))
-                      * smoothstep(-0.14, 0.16, localPos.y)
-                      * smoothstep(0.66, 0.44, localPos.y);
-        localPos.y -= armMask * 0.07;
-        localPos.x -= sideSign * armMask * 0.055;
+        float armMask = smoothstep(0.18, 0.28, abs(localPos.x))
+                      * smoothstep(-0.18, 0.12, localPos.y)
+                      * smoothstep(0.64, 0.42, localPos.y);
 
-        // 2. HTML-faithful Spring-Damper Jiggle Physics (Chest + Hips)
-        float jiggleAmp = 0.22 + speed * 0.78;
+        // Spring-Damper Jiggle Physics (Chest + Hips)
+        float jiggleAmp = 0.18 + speed * 0.82;
         float chestMask = smoothstep(0.16, 0.34, localPos.y)
-                        * smoothstep(0.56, 0.40, localPos.y)
-                        * smoothstep(-0.02, 0.12, localPos.z)
+                        * smoothstep(0.52, 0.38, localPos.y)
+                        * smoothstep(-0.02, 0.10, localPos.z)
                         * (1.0 - armMask);
-        float hipMask = smoothstep(-0.24, -0.06, localPos.y)
-                      * smoothstep(0.12, -0.02, localPos.y);
-        float springBounce = (doubleStep * 0.022 + sin(stepPhase * 2.0 - 0.5) * 0.012) * jiggleAmp;
+        float hipMask = smoothstep(-0.22, -0.04, localPos.y)
+                      * smoothstep(0.12, -0.02, localPos.y)
+                      * (1.0 - armMask);
+        float springBounce = (doubleStep * 0.018 + sin(stepPhase * 2.0 - 0.45) * 0.010) * jiggleAmp;
         localPos.y += chestMask * springBounce;
-        localPos.z += chestMask * sin(stepPhase * 2.0) * 0.014 * jiggleAmp;
-        localPos.y -= hipMask * springBounce * 0.85;
-        localPos.x += hipMask * stride * 0.028 * speed;
+        localPos.z += chestMask * sin(stepPhase * 2.0) * 0.012 * jiggleAmp;
+        localPos.y -= hipMask * springBounce * 0.75;
+        localPos.x += hipMask * stride * 0.022 * speed;
 
         if (speed > 0.03) {
-            // 3. Proper 3D Walking/Running Stride (hip pivot + thigh swing + shin/knee bend)
-            float thighMask = smoothstep(0.02, -0.18, localPos.y);
-            float shinMask  = smoothstep(-0.34, -0.58, localPos.y);
-            float legPhase = stride * sideSign;
-            float hipSwing = legPhase * 0.30 * speed * thighMask;
-            float kneeLift = max(0.0, legPhase) * 0.11 * speed * shinMask;
-            float shinLag  = -max(0.0, legPhase) * 0.12 * speed * shinMask;
-            localPos.z += hipSwing + shinLag;
-            localPos.y += kneeLift;
+            // True 3D Hip-Pivot Rotation for Left/Right Legs (smooth arc, NOT flat shearing!)
+            float legMask = smoothstep(0.04, -0.14, localPos.y) * (1.0 - armMask);
+            if (legMask > 0.001) {
+                float hipAngle = stride * sideSign * 0.48 * speed * legMask;
+                float ch = cos(hipAngle);
+                float sh = sin(hipAngle);
+                vec2 rel = vec2(localPos.y - (-0.02), localPos.z);
+                localPos.y = -0.02 + rel.x * ch - rel.y * sh;
+                localPos.z = rel.x * sh + rel.y * ch;
+                vec2 nrel = vec2(localNormal.y, localNormal.z);
+                localNormal.y = nrel.x * ch - nrel.y * sh;
+                localNormal.z = nrel.x * sh + nrel.y * ch;
 
-            // Opposite arm swing from shoulder
-            localPos.z += -legPhase * 0.26 * speed * armMask;
+                // Natural knee bend on trailing/lifting shin
+                float shinMask = smoothstep(-0.36, -0.56, localPos.y) * legMask;
+                float kneeBend = max(0.0, -stride * sideSign) * 0.36 * speed * shinMask;
+                float ck = cos(kneeBend);
+                float sk = sin(kneeBend);
+                vec2 srel = vec2(localPos.y - (-0.42), localPos.z);
+                localPos.y = -0.42 + srel.x * ck - srel.y * sk;
+                localPos.z = srel.x * sk + srel.y * ck;
+            }
 
-            // Subtle torso counter-twist & athletic forward lean
+            // True 3D Shoulder-Pivot Opposite Arm Swing
+            if (armMask > 0.001) {
+                float armAngle = -stride * sideSign * 0.38 * speed * armMask;
+                float ca = cos(armAngle);
+                float sa = sin(armAngle);
+                vec2 arel = vec2(localPos.y - 0.46, localPos.z);
+                localPos.y = 0.46 + arel.x * ca - arel.y * sa;
+                localPos.z = arel.x * sa + arel.y * ca;
+            }
+
+            // Natural stride vertical bob & slight forward lean
+            localPos.y += abs(stride) * 0.035 * speed;
             float upperMask = smoothstep(0.0, 0.55, localPos.y);
-            localPos.x += cos(stepPhase) * 0.022 * speed * upperMask;
-            localPos.z += upperMask * 0.075 * speed;
+            localPos.z += upperMask * 0.045 * speed;
         } else {
-            // Natural lifelike idle breathing
-            float breath = sin(elapsedTime * 2.3) * 0.009;
+            // Subtle lifelike idle breathing
+            float breath = sin(elapsedTime * 2.2) * 0.007;
             localPos.y += breath * smoothstep(0.0, 0.48, localPos.y);
             localPos.z += breath * smoothstep(0.0, 0.42, localPos.y);
         }
@@ -108,9 +128,9 @@ void main() {
     float cy = cos(pc.worldPosYaw.w);
     float sy = sin(pc.worldPosYaw.w);
     vec3 rotNormal = vec3(
-        inNormal.x * cy + inNormal.z * sy,
-        inNormal.y,
-        -inNormal.x * sy + inNormal.z * cy
+        localNormal.x * cy + localNormal.z * sy,
+        localNormal.y,
+        -localNormal.x * sy + localNormal.z * cy
     );
     vec3 rotOffset = vec3(
         localPos.x * cy + localPos.z * sy,
