@@ -1621,18 +1621,13 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         return texture.descriptorSet;
     };
 
+    const bool uniformCharScale = (assetFile == "lucia.glb");
+    const float charScale = targetDimensions.y / extent.y;
+    const float vehicleScale = targetDimensions.z / extent.z;
+    const Vec3 mid{0.5f * (minimum.x + maximum.x), 0.5f * (minimum.y + maximum.y), 0.5f * (minimum.z + maximum.z)};
     for (RawGltfPrimitive& raw : rawPrimitives) {
-        if (raw.isWheel) {
-            raw.wheelPivot = {
-                ((raw.wheelPivot.x - minimum.x) / extent.x - 0.5f) * targetDimensions.x,
-                ((raw.wheelPivot.y - minimum.y) / extent.y - 0.5f) * targetDimensions.y,
-                ((raw.wheelPivot.z - minimum.z) / extent.z - 0.5f) * targetDimensions.z
-            };
-            raw.isFrontWheel = raw.wheelPivot.z > 0.0f;
-        }
-        const bool uniformCharScale = (assetFile == "lucia.glb");
-        const float charScale = targetDimensions.y / extent.y;
-        const Vec3 mid{0.5f * (minimum.x + maximum.x), 0.5f * (minimum.y + maximum.y), 0.5f * (minimum.z + maximum.z)};
+        Vec3 pMin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+        Vec3 pMax{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
         for (Vertex3D& vertex : raw.vertices) {
             const float x = vertex.pos[0];
             const float y = vertex.pos[1];
@@ -1641,6 +1636,10 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
                 vertex.pos[0] = (x - mid.x) * charScale;
                 vertex.pos[1] = (y - mid.y) * charScale;
                 vertex.pos[2] = (z - mid.z) * charScale;
+            } else if (isVehicleAsset) {
+                vertex.pos[0] = (x - mid.x) * vehicleScale;
+                vertex.pos[1] = (y - minimum.y) * vehicleScale - targetDimensions.y * 0.5f;
+                vertex.pos[2] = (z - mid.z) * vehicleScale;
             } else {
                 vertex.pos[0] = ((x - minimum.x) / extent.x - 0.5f) * targetDimensions.x;
                 vertex.pos[1] = ((y - minimum.y) / extent.y - 0.5f) * targetDimensions.y;
@@ -1652,6 +1651,31 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
                 vertex.normal[0] = normal.x;
                 vertex.normal[1] = normal.y;
                 vertex.normal[2] = normal.z;
+            }
+            pMin.x = std::min(pMin.x, vertex.pos[0]);
+            pMin.y = std::min(pMin.y, vertex.pos[1]);
+            pMin.z = std::min(pMin.z, vertex.pos[2]);
+            pMax.x = std::max(pMax.x, vertex.pos[0]);
+            pMax.y = std::max(pMax.y, vertex.pos[1]);
+            pMax.z = std::max(pMax.z, vertex.pos[2]);
+        }
+        if (raw.isWheel) {
+            const float px = pMax.x - pMin.x;
+            const float py = pMax.y - pMin.y;
+            const float pz = pMax.z - pMin.z;
+            const Vec3 pCenter{0.5f * (pMin.x + pMax.x), 0.5f * (pMin.y + pMax.y), 0.5f * (pMin.z + pMax.z)};
+            const bool validSingleWheel = isVehicleAsset &&
+                px > 0.05f && px < targetDimensions.x * 0.42f &&
+                py > 0.20f && py < targetDimensions.y * 0.68f &&
+                pz > 0.20f && pz < targetDimensions.z * 0.32f &&
+                pCenter.y < targetDimensions.y * 0.08f &&
+                std::abs(pCenter.x) > targetDimensions.x * 0.16f;
+            if (validSingleWheel) {
+                raw.wheelPivot = pCenter;
+                raw.isFrontWheel = (pCenter.z > 0.0f);
+            } else {
+                raw.isWheel = false;
+                raw.isFrontWheel = false;
             }
         }
 
