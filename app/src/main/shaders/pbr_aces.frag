@@ -67,31 +67,33 @@ void main() {
     int matType = int(floor(packed + 0.001));
     float clearcoat = clamp((packed - float(matType)) * 2.0, 0.0, 1.0);
     highp vec3 camPos = vec3(pc.camXZSunMat.x, 3.2, pc.camXZSunMat.y);
-    vec3 sunDir = safeNormalize(vec3(-0.58, 0.34, -0.74), vec3(0.0, 1.0, 0.0));
+    // Exact HTML Dual-Light Setup: warm key sun (180,240,-160) + cool sky fill (-150,90,160)
+    vec3 sunDir  = safeNormalize(vec3( 0.54, 0.72, -0.44), vec3(0.0, 1.0, 0.0));
+    vec3 fillDir = safeNormalize(vec3(-0.62, 0.37,  0.68), vec3(0.0, 1.0, 0.0));
     float tTime = pc.metallicEmissiveWindTime.w;
 
     // GTA 6 Vice City Golden-Hour Sky Dome + Glowing Sun + Volumetric-Style Moving Clouds
     if (matType == 12) {
         vec3 dir = safeNormalize(fragWorldPos, vec3(0.0, 1.0, 0.0));
         float h = clamp(dir.y, 0.0, 1.0);
-        vec3 horizon = vec3(1.00, 0.50, 0.28);
-        vec3 viceBand = vec3(0.62, 0.30, 0.58);
-        vec3 zenith = vec3(0.05, 0.13, 0.42);
-        vec3 sky = mix(horizon, viceBand, smoothstep(0.0, 0.22, h));
-        sky = mix(sky, zenith, smoothstep(0.16, 0.78, h));
+        vec3 horizon = vec3(1.00, 0.54, 0.30);
+        vec3 viceBand = vec3(0.45, 0.40, 0.72);
+        vec3 zenith = vec3(0.06, 0.22, 0.56);
+        vec3 sky = mix(horizon, viceBand, smoothstep(0.0, 0.24, h));
+        sky = mix(sky, zenith, smoothstep(0.18, 0.78, h));
 
         float sunAmt = max(dot(dir, sunDir), 0.0001);
         float sunGlow = pow(sunAmt, 9.0);
-        float sunDisk = smoothstep(0.9960, 0.9992, sunAmt);
-        sky += vec3(1.0, 0.52, 0.22) * sunGlow * 0.80;
-        sky += vec3(1.0, 0.95, 0.80) * sunDisk * 3.0;
+        float sunDisk = smoothstep(0.9955, 0.9990, sunAmt);
+        sky += vec3(1.0, 0.62, 0.30) * sunGlow * 0.78;
+        sky += vec3(1.0, 0.96, 0.82) * sunDisk * 3.0;
 
         if (dir.y > 0.02) {
-            vec2 cuv = (dir.xz / (dir.y + 0.20)) * 1.45 + vec2(tTime * 0.020, tTime * 0.008);
+            vec2 cuv = (dir.xz / (dir.y + 0.22)) * 1.45 + vec2(tTime * 0.020, tTime * 0.008);
             float w = sin(cuv.x * 1.8 + sin(cuv.y * 1.4)) * 0.5
                     + cos(cuv.y * 2.2 - sin(cuv.x * 1.6)) * 0.5;
-            float cloud = smoothstep(0.18, 0.78, w) * smoothstep(0.02, 0.20, dir.y) * 0.78;
-            vec3 cloudLit = mix(vec3(0.36, 0.22, 0.44), vec3(1.0, 0.72, 0.50), pow(sunAmt, 2.0) * 0.75 + 0.25);
+            float cloud = smoothstep(0.18, 0.78, w) * smoothstep(0.02, 0.20, dir.y) * 0.76;
+            vec3 cloudLit = mix(vec3(0.42, 0.36, 0.56), vec3(1.0, 0.84, 0.68), pow(sunAmt, 2.0) * 0.72 + 0.28);
             sky = mix(sky, cloudLit, cloud);
         }
         vec3 mappedSky = acesFilmicToneMap(sky);
@@ -101,7 +103,7 @@ void main() {
 
     // Grounded 3D Contact Shadow Pad under cars & Lucia
     if (pc.metallicEmissiveWindTime.y < -0.5) {
-        outColor = vec4(0.03, 0.032, 0.042, 1.0);
+        outColor = vec4(0.025, 0.028, 0.038, 1.0);
         return;
     }
 
@@ -115,54 +117,90 @@ void main() {
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
     float emissive = max(pc.metallicEmissiveWindTime.y, 0.0);
-    float sunIntensity = max(pc.camXZSunMat.z, 1.95);
-    vec3 skyColor = vec3(0.76, 0.52, 0.56) * 0.65;
+    float sunIntensity = max(pc.camXZSunMat.z, 1.90);
+    vec3 skyColor = vec3(0.62, 0.76, 0.94) * 0.58;
     vec3 materialEmission = albedo * emissive;
     float sourceRoughness = pc.albedoRoughness.a;
 
     if (matType == 0) {
-        // Deep dark wet GTA 6 asphalt with crisp golden-hour sheen
+        // Exact HTML Crisp Dark Asphalt (#181c22) with aggregate grain & wet reflection sheen
         float ice = 1.0 - smoothstep(0.06, 0.16, sourceRoughness);
-        float asphaltGrain = hash31(floor(fragWorldPos * 24.0 + vec3(fragTexCoord * 40.0, 0.0)));
-        albedo *= mix(0.42, 0.56, asphaltGrain);
+        float asphaltGrain = hash31(floor(fragWorldPos * 24.0 + vec3(fragTexCoord * 48.0, 0.0)));
+        albedo = mix(albedo * 0.45, vec3(0.095, 0.110, 0.135), 0.55) * mix(0.84, 1.16, asphaltGrain);
         albedo = mix(albedo, vec3(0.08, 0.12, 0.18), ice * 0.45);
-        roughness = mix(clamp(min(roughness, 0.22) + (asphaltGrain - 0.5) * 0.04, 0.08, 0.26), 0.06, ice);
-        metallic = mix(max(metallic, 0.20), 0.52, ice);
+        roughness = mix(clamp(min(roughness, 0.24) + (asphaltGrain - 0.5) * 0.04, 0.10, 0.28), 0.06, ice);
+        metallic = mix(max(metallic, 0.18), 0.50, ice);
     } else if (matType == 1) {
-        // Rich 3D glass skyscraper facade preserving real 4K GLB texture + crisp mullions & sunset glow
-        vec2 uvGrid = fragTexCoord * vec2(12.0, 18.0);
-        vec2 windowCell = fract(uvGrid);
-        bool isMullion = windowCell.x < 0.05 || windowCell.x > 0.95 || windowCell.y < 0.06 || windowCell.y > 0.94;
-        float litWindow = step(0.82, hash31(vec3(floor(uvGrid), floor(fragWorldPos.x * 0.05))));
-        if (isMullion) {
-            albedo *= 0.42;
-            roughness = 0.30;
-            metallic = 0.72;
+        // EXACT HTML 4K Curtain-Wall Skyscraper Glass Facade (create4KSkyscraperCurtainGlassTex)
+        if (abs(N.y) > 0.65) {
+            // Crisp dark concrete rooftop deck with gravel texture
+            albedo = vec3(0.14, 0.16, 0.20) * mix(0.9, 1.1, hash31(floor(fragTexCoord * 24.0)));
+            roughness = 0.72;
+            metallic = 0.18;
         } else {
-            float skyFacing = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
-            vec3 glazing = mix(vec3(0.14, 0.22, 0.36), vec3(0.95, 0.58, 0.40), skyFacing * 0.55);
-            albedo = mix(albedo * 0.78, glazing, 0.32);
-            roughness = 0.12;
-            metallic = 0.52;
-            materialEmission += vec3(1.0, 0.62, 0.26) * litWindow * 0.36;
+            vec2 grid = fragTexCoord * vec2(8.0, 16.0);
+            vec2 cell = fract(grid);
+            vec2 cid  = floor(grid);
+            bool floorSlab = cell.y < 0.14;
+            bool mullion   = cell.x < 0.07 || cell.x > 0.93 || cell.y > 0.92;
+            float seed = hash31(vec3(cid, floor(pc.worldPosYaw.x * 0.1 + pc.worldPosYaw.z * 0.1)));
+            if (floorSlab) {
+                albedo = vec3(0.035, 0.082, 0.140); // #091524 floor slab
+                roughness = 0.45;
+                metallic = 0.55;
+            } else if (mullion) {
+                albedo = vec3(0.32, 0.38, 0.46);    // #64748b aluminum mullion frame
+                roughness = 0.28;
+                metallic = 0.80;
+            } else {
+                float skyFacing = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
+                if (seed < 0.28) {
+                    // Warm lit office window (#bae6fd + #fef08a ceiling strip)
+                    albedo = (cell.y > 0.72) ? vec3(0.99, 0.94, 0.54) : vec3(0.72, 0.90, 0.99);
+                    materialEmission += albedo * 0.52;
+                    roughness = 0.12;
+                    metallic = 0.35;
+                } else if (seed < 0.60) {
+                    // Reflective sky-blue curtain glass (#0284c7 / #38bdf8)
+                    albedo = mix(vec3(0.01, 0.52, 0.78), vec3(0.22, 0.74, 0.97), skyFacing * 0.65);
+                    roughness = 0.07;
+                    metallic = 0.78;
+                } else {
+                    // Deep navy tinted architectural glass (#132f4c)
+                    albedo = mix(vec3(0.075, 0.184, 0.298), vec3(0.16, 0.34, 0.52), skyFacing * 0.5);
+                    roughness = 0.10;
+                    metallic = 0.68;
+                }
+            }
         }
     } else if (matType == 2) {
         // Glossy Car Clearcoat + Crash Cracks/Scrapes
-        roughness = clamp(roughness * 0.65, 0.05, 0.30);
+        roughness = clamp(roughness * 0.62, 0.05, 0.28);
         if (fragDamage > 0.05) {
             float crackNoise = abs(sin(fragWorldPos.x * 26.0 + fragWorldPos.y * 19.0) *
                                    cos(fragWorldPos.z * 23.0 - fragWorldPos.y * 14.0));
             float crackLine = smoothstep(0.08, 0.015, crackNoise) * fragDamage;
             float scrape = hash31(floor(fragWorldPos * 30.0)) * fragDamage * 0.35;
-            albedo = mix(albedo, vec3(0.06, 0.06, 0.07), clamp(crackLine * 0.9 + scrape, 0.0, 0.85));
+            albedo = mix(albedo, vec3(0.05, 0.05, 0.06), clamp(crackLine * 0.9 + scrape, 0.0, 0.85));
             roughness = mix(roughness, 0.88, clamp(crackLine + scrape, 0.0, 0.9));
             metallic = mix(metallic, 0.15, crackLine);
         }
     } else if (matType == 3) {
         albedo *= mix(0.86, 1.06, step(0.5, fract(fragTexCoord.x * 8.0)));
     } else if (matType == 4) {
-        vec2 block = fract(fragTexCoord * 8.0);
-        albedo *= (block.x < 0.05 || block.y < 0.06) ? 0.68 : 0.92;
+        // HTML Neo-Classical Limestone & Dark Windows (#e5dccb + recessed dark panes)
+        vec2 wGrid = fragTexCoord * vec2(6.0, 10.0);
+        vec2 wCell = fract(wGrid);
+        bool isPane = wCell.x > 0.20 && wCell.x < 0.80 && wCell.y > 0.18 && wCell.y < 0.82 && abs(N.y) < 0.6;
+        if (isPane) {
+            float lit = step(0.68, hash31(vec3(floor(wGrid), 1.0)));
+            albedo = mix(vec3(0.08, 0.12, 0.18), vec3(0.98, 0.86, 0.56), lit);
+            materialEmission += vec3(1.0, 0.82, 0.45) * lit * 0.38;
+            roughness = 0.14;
+            metallic = 0.55;
+        } else {
+            albedo *= 0.92;
+        }
     } else if (matType == 5) {
         albedo *= mix(0.82, 1.12, hash31(floor(fragWorldPos * 2.0)));
     } else if (matType == 8) {
@@ -191,16 +229,18 @@ void main() {
     vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
     float NdotL = max(dot(N, L), 0.0);
     float NdotV = max(dot(N, V), 0.001);
+    float NdotFill = max(dot(N, fillDir), 0.0);
 
-    // Strong 3D GTA 6 sunlight vs. deep cool shadow contrast (no flat 2D washout!)
-    float shadowContrast = smoothstep(0.0, 0.28, NdotL);
-    vec3 sunTint = vec3(1.00, 0.78, 0.54);
+    // Realistic 3D Sunlight + Deep Shadows + Cool Sky Fill (Matches HTML DirectionalLight + FillLight!)
+    float shadowContrast = smoothstep(0.0, 0.26, NdotL);
+    vec3 sunTint = vec3(1.00, 0.96, 0.90); // 0xfff7ed warm sunlit key
     vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
     vec3 direct = (kD * albedo / PI + specular) * sunTint * (sunIntensity * 1.35) * NdotL * shadowContrast;
+    vec3 coolFill = (kD * albedo / PI) * vec3(0.22, 0.74, 0.97) * 0.42 * NdotFill;
 
-    // Crisp rim lighting for GTA 6 character & car silhouette pop
+    // Crisp rim lighting for GTA 6 character & car 3D silhouette pop
     float rim = pow(clamp(1.0 - NdotV, 0.0, 1.0), 3.0) * smoothstep(0.0, 0.45, 1.0 - NdotL);
-    vec3 rimGlow = vec3(1.0, 0.60, 0.40) * rim * (matType == 2 ? 0.30 : (matType == 9 ? 0.22 : 0.12));
+    vec3 rimGlow = vec3(1.0, 0.74, 0.52) * rim * (matType == 2 ? 0.30 : (matType == 9 ? 0.24 : 0.12));
 
     if (clearcoat > 0.01 || matType == 2) {
         float coatWeight = matType == 2 ? max(clearcoat, 0.75) : clearcoat;
@@ -210,18 +250,18 @@ void main() {
     }
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 groundBounce = vec3(0.11, 0.14, 0.24) * 0.44;
+    vec3 groundBounce = vec3(0.10, 0.13, 0.20) * 0.40;
     vec3 ambient = mix(groundBounce, skyColor, hemi) * albedo;
     float reflY = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 envReflColor = mix(vec3(0.22, 0.18, 0.36), vec3(1.0, 0.64, 0.42), reflY);
+    vec3 envReflColor = mix(vec3(0.16, 0.24, 0.40), vec3(0.95, 0.76, 0.58), reflY);
     vec3 skyRefl = envReflColor * fresnelSchlick(NdotV, F0) * (1.0 - roughness) * 0.72;
 
-    vec3 hdrColor = ambient + direct + skyRefl + rimGlow + materialEmission;
+    vec3 hdrColor = ambient + direct + coolFill + skyRefl + rimGlow + materialEmission;
 
-    // Subtle distant aerial perspective (only far away, never washes out Downtown!)
+    // Clean subtle distant haze (never washes out Downtown!)
     float dist = length(camPos - fragWorldPos);
-    float fogFactor = clamp((dist - 180.0) / 380.0, 0.0, 0.40) * 0.32;
-    vec3 fogColor = vec3(0.84, 0.48, 0.44);
+    float fogFactor = clamp((dist - 200.0) / 420.0, 0.0, 0.36) * 0.28;
+    vec3 fogColor = vec3(0.76, 0.62, 0.68);
     hdrColor = mix(hdrColor, fogColor, fogFactor);
 
     vec3 mapped = acesFilmicToneMap(hdrColor);
