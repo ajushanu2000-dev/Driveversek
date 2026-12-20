@@ -1380,10 +1380,11 @@ bool VulkanRenderer::createTextureResources() {
     samplerCI.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerCI.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerCI.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerCI.mipLodBias = -0.35f;
     samplerCI.maxLod = VK_LOD_CLAMP_NONE;
     samplerCI.anisotropyEnable = samplerAnisotropySupported_ ? VK_TRUE : VK_FALSE;
     samplerCI.maxAnisotropy = samplerAnisotropySupported_
-        ? std::min(8.0f, samplerAnisotropyLimit_) : 1.0f;
+        ? std::min(16.0f, samplerAnisotropyLimit_) : 1.0f;
     if (vkCreateSampler(device_, &samplerCI, nullptr, &textureSampler_) != VK_SUCCESS) return false;
 
     VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096};
