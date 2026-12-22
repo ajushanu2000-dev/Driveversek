@@ -1517,8 +1517,9 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             }
         }
     }
+    const bool isPickupTruck = (assetFile == "toyota_hilux_2022.glb" || assetFile == "toyota_tacoma_2024.glb");
     bool flipForward180 = (assetFile == "lucia.glb");
-    if (isVehicleAsset) {
+    if (isVehicleAsset && !isPickupTruck) {
         const float midZ = 0.5f * (minimum.z + maximum.z);
         const float halfZ = std::max(0.5f * (maximum.z - minimum.z), 1.0e-5f);
         double frontSumY = 0.0, rearSumY = 0.0;
@@ -1626,6 +1627,8 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
     const float charScale = targetDimensions.y / extent.y;
     const float vehicleScale = targetDimensions.z / extent.z;
     const Vec3 mid{0.5f * (minimum.x + maximum.x), 0.5f * (minimum.y + maximum.y), 0.5f * (minimum.z + maximum.z)};
+    int validWheelCount = 0;
+    int wheelArchVerts = 0;
     for (RawGltfPrimitive& raw : rawPrimitives) {
         Vec3 pMin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
         Vec3 pMax{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
@@ -1659,6 +1662,12 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             pMax.x = std::max(pMax.x, vertex.pos[0]);
             pMax.y = std::max(pMax.y, vertex.pos[1]);
             pMax.z = std::max(pMax.z, vertex.pos[2]);
+            if (isVehicleAsset &&
+                vertex.pos[1] < -targetDimensions.y * 0.22f &&
+                std::abs(vertex.pos[0]) > targetDimensions.x * 0.30f &&
+                std::abs(vertex.pos[2]) > targetDimensions.z * 0.20f) {
+                ++wheelArchVerts;
+            }
         }
         if (raw.isWheel) {
             const float px = pMax.x - pMin.x;
@@ -1674,6 +1683,7 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             if (validSingleWheel) {
                 raw.wheelPivot = pCenter;
                 raw.isFrontWheel = (pCenter.z > 0.0f);
+                ++validWheelCount;
             } else {
                 raw.isWheel = false;
                 raw.isFrontWheel = false;
@@ -1714,6 +1724,25 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < gltf.textures.size()) {
                 imageIndex = gltf.textures[static_cast<size_t>(textureIndex)].source;
             }
+            const auto specGlossIt = material.extensions.find("KHR_materials_pbrSpecularGlossiness");
+            if (specGlossIt != material.extensions.end() && specGlossIt->second.IsObject()) {
+                const tinygltf::Value& sg = specGlossIt->second;
+                if (sg.Has("diffuseFactor") && sg.Get("diffuseFactor").IsArray()) {
+                    const tinygltf::Value& df = sg.Get("diffuseFactor");
+                    for (size_t c = 0; c < std::min<size_t>(4, df.ArrayLen()); ++c) {
+                        primitive.baseColor[c] = static_cast<float>(df.Get(static_cast<int>(c)).GetNumberAsDouble());
+                    }
+                }
+                if (imageIndex < 0 && sg.Has("diffuseTexture") && sg.Get("diffuseTexture").IsObject()) {
+                    const tinygltf::Value& dt = sg.Get("diffuseTexture");
+                    if (dt.Has("index")) {
+                        const int sgTexIdx = dt.Get("index").GetNumberAsInt();
+                        if (sgTexIdx >= 0 && static_cast<size_t>(sgTexIdx) < gltf.textures.size()) {
+                            imageIndex = gltf.textures[static_cast<size_t>(sgTexIdx)].source;
+                        }
+                    }
+                }
+            }
         }
         primitive.textureSet = imageIndex >= 0 ? addTextureForImage(imageIndex) : fallbackTextureSet_;
         if (primitive.textureSet == VK_NULL_HANDLE) {
@@ -1723,6 +1752,78 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             return false;
         }
         model.primitives.push_back(primitive);
+    }
+    if (isVehicleAsset && (assetFile == "lamborghini_aventador.glb" || (validWheelCount == 0 && wheelArchVerts < 24))) {
+        const float halfW = std::max(0.5f * extent.x * vehicleScale, targetDimensions.x * 0.46f);
+        const float wheelR = std::clamp(targetDimensions.y * 0.30f, 0.30f, 0.42f);
+        const float wheelW = std::clamp(targetDimensions.x * 0.145f, 0.22f, 0.34f);
+        const float axleX = std::max(halfW - wheelW * 0.52f, targetDimensions.x * 0.36f);
+        const float wheelY = -targetDimensions.y * 0.5f + wheelR;
+        const float frontZ = targetDimensions.z * 0.30f;
+        const float rearZ = -targetDimensions.z * 0.29f;
+        const std::array<Vec3, 4> wheelCenters{{
+            {-axleX, wheelY, frontZ}, {axleX, wheelY, frontZ},
+            {-axleX, wheelY, rearZ},  {axleX, wheelY, rearZ}
+        }};
+        auto appendWheelCylinder = [&](const Vec3& center, float radius, float width,
+                                       const std::array<float, 4>& color, float metallic, float roughness) {
+            constexpr int kSegs = 20;
+            std::vector<Vertex3D> verts;
+            std::vector<uint32_t> inds;
+            verts.reserve(static_cast<size_t>(kSegs) * 4u + 2u);
+            inds.reserve(static_cast<size_t>(kSegs) * 12u);
+            const float x0 = center.x - width * 0.5f;
+            const float x1 = center.x + width * 0.5f;
+            for (int i = 0; i < kSegs; ++i) {
+                const float a0 = static_cast<float>(i) * (6.2831853f / static_cast<float>(kSegs));
+                const float a1 = static_cast<float>(i + 1) * (6.2831853f / static_cast<float>(kSegs));
+                const float c0 = std::cos(a0), s0 = std::sin(a0);
+                const float c1 = std::cos(a1), s1 = std::sin(a1);
+                const uint32_t base = static_cast<uint32_t>(verts.size());
+                verts.push_back({{x0, center.y + radius * s0, center.z + radius * c0}, {0.0f, s0, c0}, {0.0f, 0.0f}});
+                verts.push_back({{x1, center.y + radius * s0, center.z + radius * c0}, {0.0f, s0, c0}, {1.0f, 0.0f}});
+                verts.push_back({{x1, center.y + radius * s1, center.z + radius * c1}, {0.0f, s1, c1}, {1.0f, 1.0f}});
+                verts.push_back({{x0, center.y + radius * s1, center.z + radius * c1}, {0.0f, s1, c1}, {0.0f, 1.0f}});
+                inds.insert(inds.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            }
+            const uint32_t leftCenter = static_cast<uint32_t>(verts.size());
+            verts.push_back({{x0, center.y, center.z}, {-1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+            const uint32_t rightCenter = static_cast<uint32_t>(verts.size());
+            verts.push_back({{x1, center.y, center.z}, {1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+            for (int i = 0; i < kSegs; ++i) {
+                const float a0 = static_cast<float>(i) * (6.2831853f / static_cast<float>(kSegs));
+                const float a1 = static_cast<float>(i + 1) * (6.2831853f / static_cast<float>(kSegs));
+                const float c0 = std::cos(a0), s0 = std::sin(a0);
+                const float c1 = std::cos(a1), s1 = std::sin(a1);
+                const uint32_t lBase = static_cast<uint32_t>(verts.size());
+                verts.push_back({{x0, center.y + radius * s0, center.z + radius * c0}, {-1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+                verts.push_back({{x0, center.y + radius * s1, center.z + radius * c1}, {-1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+                inds.insert(inds.end(), {leftCenter, lBase + 1, lBase});
+                const uint32_t rBase = static_cast<uint32_t>(verts.size());
+                verts.push_back({{x1, center.y + radius * s0, center.z + radius * c0}, {1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+                verts.push_back({{x1, center.y + radius * s1, center.z + radius * c1}, {1.0f, 0.0f, 0.0f}, {0.5f, 0.5f}});
+                inds.insert(inds.end(), {rightCenter, rBase, rBase + 1});
+            }
+            GltfPrimitiveResource wp;
+            if (createDeviceBuffer(verts.data(), verts.size() * sizeof(Vertex3D),
+                                   VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, wp.vertexBuffer, wp.vertexMemory) &&
+                createDeviceBuffer(inds.data(), inds.size() * sizeof(uint32_t),
+                                   VK_BUFFER_USAGE_INDEX_BUFFER_BIT, wp.indexBuffer, wp.indexMemory)) {
+                wp.indexCount = static_cast<uint32_t>(inds.size());
+                wp.textureSet = fallbackTextureSet_;
+                wp.baseColor = color;
+                wp.metallic = metallic;
+                wp.roughness = roughness;
+                wp.wheelPivot = center;
+                wp.isWheel = true;
+                wp.isFrontWheel = (center.z > 0.0f);
+                model.primitives.push_back(std::move(wp));
+            }
+        };
+        for (const Vec3& wc : wheelCenters) {
+            appendWheelCylinder(wc, wheelR, wheelW, {0.07f, 0.07f, 0.08f, 1.0f}, 0.05f, 0.88f);
+            appendWheelCylinder(wc, wheelR * 0.65f, wheelW * 1.04f, {0.78f, 0.80f, 0.84f, 1.0f}, 0.90f, 0.22f);
+        }
     }
     return true;
 }
@@ -1944,7 +2045,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
-        if (!box.mainCharacter && length(box.position - camPos) > 115.0f) continue;
+        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0;
+        if (!box.mainCharacter && length(box.position - camPos) > (isBuildingPack ? 280.0f : 115.0f)) continue;
         if (box.assetFile == "ny_blvd_city.glb") {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
@@ -2046,9 +2148,21 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             pc.worldPosYaw[1] = modelCenter.y;
             pc.worldPosYaw[2] = modelCenter.z;
             pc.worldPosYaw[3] = vehicle.yawRad;
-            pc.albedoRoughness[0] = primitive.baseColor[0];
-            pc.albedoRoughness[1] = primitive.baseColor[1];
-            pc.albedoRoughness[2] = primitive.baseColor[2];
+            float cr = primitive.baseColor[0];
+            float cg = primitive.baseColor[1];
+            float cb = primitive.baseColor[2];
+            if (!primitive.isWheel && primitive.textureSet == fallbackTextureSet_) {
+                const float maxC = std::max({cr, cg, cb});
+                const float minC = std::min({cr, cg, cb});
+                if (maxC > 0.55f && (maxC - minC) < 0.14f && primitive.metallic < 0.85f) {
+                    cr *= spec.color.x;
+                    cg *= spec.color.y;
+                    cb *= spec.color.z;
+                }
+            }
+            pc.albedoRoughness[0] = cr;
+            pc.albedoRoughness[1] = cg;
+            pc.albedoRoughness[2] = cb;
             pc.albedoRoughness[3] = primitive.roughness;
             pc.metallicEmissiveWindTime[0] = primitive.metallic;
             pc.metallicEmissiveWindTime[1] = primitive.emissive;
