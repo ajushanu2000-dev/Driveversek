@@ -428,17 +428,10 @@ void DriveVerseGame::buildStaticCityWorld() {
             ++skyIdx;
             const float h = 38.0f + static_cast<float>((skyIdx * 19) % 56);
             // Multi-tier native C++ Vulkan 3D Curtain-Wall Skyscraper (lobby plinth + main tower + stepped crown + spire)
-            push("SkyscraperLobby_" + std::to_string(skyIdx), "Downtown", MeshKind::Landmark,
-                 {x, 3.5f, z}, {32.0f, 7.0f, 32.0f}, {0.82f, 0.78f, 0.70f}, 0.45f, 0.20f);
+            const std::string bldAsset = "building_pack_" + std::to_string(((skyIdx - 1) % 6) + 1) + ".glb";
             push("Skyscraper_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
-                     {x, h * 0.5f, z}, {28.0f, h, 28.0f},
-                {0.18f + 0.03f * (skyIdx % 4), 0.42f + 0.04f * (skyIdx % 3), 0.64f},
-                0.12f, 0.65f);
-            push("SkyscraperCrown_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
-                     {x, h + 5.0f, z}, {19.0f, 10.0f, 19.0f},
-                {0.14f, 0.36f, 0.58f}, 0.10f, 0.72f);
-            push("SkyscraperSpire_" + std::to_string(skyIdx), "Downtown", MeshKind::Building,
-                     {x, h + 14.5f, z}, {3.2f, 9.0f, 3.2f}, {0.72f, 0.78f, 0.85f}, 0.20f, 0.85f);
+                 {x, h * 0.5f, z}, {28.0f, h, 28.0f},
+                 {0.92f, 0.94f, 0.96f}, 0.28f, 0.25f, 0.0f, 0.0f, bldAsset, true);
         }
     }
 
@@ -475,24 +468,24 @@ void DriveVerseGame::buildStaticCityWorld() {
 
     // 4. Cleanly spaced Downtown landmarks (each on its own dedicated city block)
     push("RTO_Registration_Office", "Downtown", MeshKind::Landmark,
-         {-40.0f, 4.5f, -40.0f}, {22.0f, 9.0f, 18.0f}, {0.86f, 0.82f, 0.72f}, 0.55f);
+         {-40.0f, 4.5f, -40.0f}, {22.0f, 9.0f, 18.0f}, {0.86f, 0.82f, 0.72f}, 0.55f, 0.0f, 0.0f, 0.0f, "building_pack_1.glb", true);
     push("City_Clinic_Doctor", "Downtown", MeshKind::Landmark,
          {-55.0f, 0.9f, -40.0f}, {0.65f, 1.8f, 0.50f}, {0.92f, 0.92f, 0.94f}, 0.7f,
          0.0f, 0.0f, 0.0f, "source/Doctor.glb", true);
     push("Main_Town_Diner", "Downtown", MeshKind::Landmark,
          {-46.0f, 3.0f, 36.0f}, {18.0f, 6.0f, 14.0f}, {0.58f, 0.34f, 0.18f}, 0.6f,
-         0.05f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
+         0.05f, 0.0f, 0.0f, "building_pack_2.glb", true);
     push("City_Market_Shops", "Downtown", MeshKind::Landmark,
-         {-32.0f, 3.0f, 48.0f}, {20.0f, 6.0f, 14.0f}, {0.68f, 0.46f, 0.24f}, 0.72f);
+         {-32.0f, 3.0f, 48.0f}, {20.0f, 6.0f, 14.0f}, {0.68f, 0.46f, 0.24f}, 0.72f, 0.0f, 0.0f, 0.0f, "building_pack_3.glb", true);
     push("Vehicle_Rentals_Showroom", "Downtown", MeshKind::Landmark,
-         {40.0f, 3.8f, 40.0f}, {26.0f, 7.6f, 20.0f}, {0.18f, 0.52f, 0.78f}, 0.3f, 0.35f);
+         {40.0f, 3.8f, 40.0f}, {26.0f, 7.6f, 20.0f}, {0.18f, 0.52f, 0.78f}, 0.3f, 0.35f, 0.0f, 0.0f, "building_pack_4.glb", true);
     push("Taxi_Stand_Bay", "Downtown", MeshKind::Landmark,
-         {40.0f, 1.8f, 120.0f}, {20.0f, 3.6f, 10.0f}, {0.96f, 0.78f, 0.10f}, 0.45f);
+         {40.0f, 1.8f, 120.0f}, {20.0f, 3.6f, 10.0f}, {0.96f, 0.78f, 0.10f}, 0.45f, 0.0f, 0.0f, 0.0f, "building_pack_5.glb", true);
     push("City_Bus_Shelter", "Downtown", MeshKind::Landmark,
          {40.0f, 1.5f, 108.0f}, {6.0f, 3.0f, 3.0f}, {0.30f, 0.48f, 0.58f}, 0.48f,
          0.15f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
     push("Auto_Rickshaw_Stand", "Downtown", MeshKind::Landmark,
-         {-40.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 10.0f}, {0.14f, 0.60f, 0.24f}, 0.5f);
+         {-40.0f, 1.8f, 120.0f}, {18.0f, 3.6f, 10.0f}, {0.14f, 0.60f, 0.24f}, 0.5f, 0.0f, 0.0f, 0.0f, "building_pack_6.glb", true);
 
     // Boulevard connectors (clear of the river & dirt bridge)
     push("Vice_Beachfront_Promenade", "ViceBeachfront", MeshKind::Road,
@@ -507,7 +500,7 @@ void DriveVerseGame::buildStaticCityWorld() {
         push("NY_Blvd_Tower_" + std::to_string(b + 1), "NYBoulevard", MeshKind::Building,
              {(b % 2 == 0 ? -28.0f : 28.0f), 26.0f, -210.0f - static_cast<float>(b / 2) * 45.0f},
              {18.0f, 52.0f, 18.0f}, {0.38f, 0.42f, 0.50f},
-             0.22f, 0.4f, 0.0f, 0.0f, "ny_blvd_city.glb", true);
+             0.22f, 0.4f, 0.0f, 0.0f, "building_pack_" + std::to_string((b % 6) + 1) + ".glb", true);
     }
 
     // 5. West Island & Scenic Bridge
@@ -599,10 +592,7 @@ void DriveVerseGame::buildStaticCityWorld() {
         const float h = 16.0f + static_cast<float>((v * 7) % 24);
         push("VoxelTower_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
              {x, 1.2f + h * 0.5f, z}, {14.0f, h, 14.0f},
-             {0.52f - 0.03f * (v % 3), 0.48f, 0.42f + 0.03f * (v % 2)}, 0.9f, 0.05f);
-        push("VoxelRoof_" + std::to_string(v + 1), "MinecraftCity", MeshKind::VoxelTower,
-             {x, 1.2f + h + 2.0f, z}, {16.0f, 4.0f, 16.0f},
-             {0.20f, 0.62f, 0.24f}, 0.85f, 0.05f);
+             {0.52f - 0.03f * (v % 3), 0.48f, 0.42f + 0.03f * (v % 2)}, 0.9f, 0.05f, 0.0f, 0.0f, "building_pack_" + std::to_string((v % 6) + 1) + ".glb", true);
     }
 
     // 8. Solid Football Stadium: 4-side walls, 4K turf, lines, goalposts, LED boards (19 meshes)
