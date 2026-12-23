@@ -51,6 +51,10 @@ jobs:
             tests/test_driveverse.cpp -o /tmp/test_driveverse
           /tmp/test_driveverse
 
+      - name: Unpack .dat and .zip 3D Assets to .glb
+        run: |
+          python3 tools/prepare_android_assets.py
+
       - name: Build ARM64 Vulkan Debug APK
         run: |
           gradle assembleDebug
