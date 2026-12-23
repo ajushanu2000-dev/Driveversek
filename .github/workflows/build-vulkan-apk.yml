@@ -53,7 +53,29 @@ jobs:
 
       - name: Unpack .dat and .zip 3D Assets to .glb
         run: |
-          python3 tools/prepare_android_assets.py
+          python3 - << 'EOF'
+          import pathlib, shutil, zipfile
+          assets = pathlib.Path("app/src/main/assets")
+          for name in ["gas_station_4k.dat", "petrol_convenience_store.dat"]:
+              p = assets / name
+              if not p.exists():
+                  continue
+              magic = p.read_bytes()[:4]
+              out = p.with_suffix(".glb")
+              if magic == b"glTF":
+                  shutil.copy2(p, out)
+                  print(f"Copied GLB {name} -> {out.name}")
+              elif magic[:2] == b"PK":
+                  with zipfile.ZipFile(p) as zf:
+                      for info in zf.infolist():
+                          if info.is_dir(): continue
+                          with zf.open(info) as f:
+                              if f.read(4) == b"glTF":
+                                  with zf.open(info) as src, out.open("wb") as dst:
+                                      shutil.copyfileobj(src, dst)
+                                  print(f"Extracted GLB {name} -> {out.name}")
+                                  break
+          EOF
 
       - name: Build ARM64 Vulkan Debug APK
         run: |
