@@ -125,15 +125,19 @@ void main() {
         // Payback 3 Glossy-Satin Asphalt with crisp painted white/yellow markings & wet streetlamp sheen
         float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
         if (luma < 0.42) {
-            float ice = 1.0 - smoothstep(0.06, 0.16, sourceRoughness);
-            float grain = hash31(floor(fragWorldPos * 12.0));
-            albedo = mix(albedo, vec3(0.085, 0.095, 0.112), 0.40) * mix(0.90, 1.10, grain);
-            albedo = mix(albedo, vec3(0.08, 0.12, 0.18), ice * 0.40);
-            roughness = mix(0.30 + (grain - 0.5) * 0.08, 0.08, ice);
-            metallic = mix(0.14, 0.38, ice);
+            float iceWave = 0.5 + 0.5 * sin(fragWorldPos.x * 0.22 + sin(fragWorldPos.z * 0.17) * 2.4) * cos(fragWorldPos.z * 0.21);
+            float grain = hash31(floor(fragWorldPos * 24.0));
+            float ice = clamp((1.0 - smoothstep(0.05, 0.18, sourceRoughness)) * (0.65 + 0.35 * iceWave), 0.0, 1.0);
+            albedo = mix(albedo, vec3(0.085, 0.095, 0.112), 0.35) * mix(0.92, 1.08, grain);
+            albedo = mix(albedo, vec3(0.14, 0.24, 0.36), ice * 0.55);
+            roughness = mix(0.24, 0.05, ice);
+            metallic = mix(0.18, 0.52, ice);
         } else {
-            roughness = 0.48;
-            metallic = 0.02;
+            vec2 slab = abs(fract(fragWorldPos.xz * 0.35) - 0.5);
+            float joint = smoothstep(0.46, 0.50, max(slab.x, slab.y));
+            albedo *= mix(1.0, 0.82, joint);
+            roughness = 0.58;
+            metallic = 0.04;
         }
     } else if (matType == 1) {
         // World-space 4K Architectural Curtain-Wall Glass Skyscrapers (consistent floor scale)
@@ -254,7 +258,7 @@ void main() {
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(vec3(0.03, 0.035, 0.05), vec3(0.20, 0.28, 0.42), hemi) * albedo * (matType == 9 ? 0.76 : 0.88);
 
-    float reflStrength = (matType == 1 || matType == 2 || matType == 10) ? 0.72 : (matType == 0 ? 0.38 : (matType == 9 ? 0.08 : 0.14));
+    float reflStrength = (matType == 1 || matType == 2 || matType == 10) ? 0.72 : (matType == 0 ? 0.62 : (matType == 9 ? 0.08 : 0.14));
     float reflY = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
     vec3 envReflColor = mix(vec3(0.10, 0.14, 0.24), vec3(0.92, 0.68, 0.48), reflY);
     vec3 skyRefl = envReflColor * F * gloss * reflStrength;
