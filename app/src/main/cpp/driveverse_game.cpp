@@ -360,10 +360,10 @@ void DriveVerseGame::buildStaticCityWorld() {
         const Vec3 roadColor{0.055f, 0.095f, 0.145f};
         push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {coord, 0.0f, 0.0f}, {16.0f, 0.08f, 420.0f},
-             roadColor, 0.10f, 0.48f);
+             roadColor, 0.24f, 0.38f);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {0.0f, 0.0f, coord}, {420.0f, 0.08f, 16.0f},
-             roadColor, 0.10f, 0.48f);
+             roadColor, 0.24f, 0.38f);
         for (int side : {-1, 1}) {
             const float edge = static_cast<float>(side) * 10.4f;
             push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
@@ -634,18 +634,15 @@ void DriveVerseGame::buildStaticCityWorld() {
         int tz = (t / 6);
         float x = static_cast<float>(tx) * 28.0f + 14.0f;
         float z = 330.0f + static_cast<float>(tz) * 26.0f;
-        push("ForestTree_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestTree,
-             {x, 6.5f, z}, {4.5f, 13.0f, 4.5f}, {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f,
-               0.0f, "forest_trees_scene.glb");
         push("ForestGrass4K_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestGrassPatch,
                {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f,
                0.0f, 0.65f, 0.0f,
                t % 2 == 0 ? "rostlinka_07c_ske.glb" : "clover_spring_ske.glb", true);
     }
-    push("Forest_Trees_Model", "WavingForest4K", MeshKind::ForestTree,
-         {0.0f, 9.0f, 395.0f}, {180.0f, 18.0f, 160.0f},
-         {0.12f, 0.42f, 0.16f}, 0.9f, 0.0f, 0.15f, 0.0f,
-         "forest_trees_scene.glb", true);
+    push("Forest_Waterfall_House", "WavingForest4K", MeshKind::ForestTree,
+         {0.0f, 27.0f, 395.0f}, {180.0f, 54.0f, 180.0f},
+         {0.92f, 0.94f, 0.92f}, 0.82f, 0.0f, 0.0f, 0.0f,
+         "forest_waterfall_house.glb", true);
     for (int c = 0; c < 6; ++c) {
         push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
              {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
