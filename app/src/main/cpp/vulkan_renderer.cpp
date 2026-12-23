@@ -1516,7 +1516,7 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
         }
     }
     const bool isPickupTruck = (assetFile == "toyota_hilux_2022.glb" || assetFile == "toyota_tacoma_2024.glb");
-    bool flipForward180 = (assetFile == "lucia.glb");
+    bool flipForward180 = (assetFile == "lucia.glb" || assetFile == "toyota_hilux_2022.glb");
     if (isVehicleAsset && !isPickupTruck) {
         const float midZ = 0.5f * (minimum.z + maximum.z);
         const float halfZ = std::max(0.5f * (maximum.z - minimum.z), 1.0e-5f);
