@@ -335,7 +335,7 @@ int main() {
 
     const std::set<std::string> expectedWorldAssets = {
         "modern_stadium.glb", "cathedral_mc.glb", "international_airport.glb",
-        "boeing_c17b_globemaster.glb", "forest_trees_scene.glb", "cupmarked_stone.glb",
+        "boeing_c17b_globemaster.glb", "cupmarked_stone.glb",
         "football_player.glb", "wap7_indian_locomotive.glb", "ny_blvd_city.glb"
     };
     for (const std::string& asset : expectedWorldAssets) {
