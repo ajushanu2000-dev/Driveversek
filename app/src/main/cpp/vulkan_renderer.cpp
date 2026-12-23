@@ -728,9 +728,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     std::vector<VkPresentModeKHR> presentModes(presentModeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(
         physicalDevice_, surface_, &presentModeCount, presentModes.data());
-    scCI.presentMode = std::find(presentModes.begin(), presentModes.end(),
-                                 VK_PRESENT_MODE_MAILBOX_KHR) != presentModes.end()
-        ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+    scCI.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     scCI.clipped = VK_TRUE;
     if (vkCreateSwapchainKHR(device_, &scCI, nullptr, &swapchain_) != VK_SUCCESS) return false;
 
@@ -1877,6 +1875,8 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             !isSphereVisible(frustum, box.position, cameraPosition,
                              length(box.scale) * 0.5f) ||
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
+        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0;
+        if (!box.mainCharacter && length(box.position - cameraPosition) > (isBuildingPack ? 165.0f : 125.0f)) continue;
         auto model = gltfModels_.find(box.assetFile);
         if (model != gltfModels_.end()) {
             model->second.lastUsedFrame = frameNumber_;
@@ -1893,10 +1893,10 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
         }
 }
 
-    if (frameNumber_ > 0 && frameNumber_ % 180u == 0u && gltfModels_.size() > 38u) {
+    if (frameNumber_ > 0 && frameNumber_ % 600u == 0u && gltfModels_.size() > 64u) {
         bool hasExpiredModels = false;
         for (const auto& model : gltfModels_) {
-            if (frameNumber_ - model.second.lastUsedFrame > 180u) {
+            if (frameNumber_ - model.second.lastUsedFrame > 1800u) {
                 hasExpiredModels = true;
                 break;
             }
@@ -1904,7 +1904,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
         if (hasExpiredModels) {
             vkDeviceWaitIdle(device_);
             for (auto model = gltfModels_.begin(); model != gltfModels_.end();) {
-                if (frameNumber_ - model->second.lastUsedFrame > 180u) {
+                if (frameNumber_ - model->second.lastUsedFrame > 1800u) {
                     destroyGltfModel(model->second);
                     model = gltfModels_.erase(model);
                 } else {
@@ -2046,7 +2046,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         if (model == gltfModels_.end() ||
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0;
-        if (!box.mainCharacter && length(box.position - camPos) > (isBuildingPack ? 280.0f : 115.0f)) continue;
+        if (!box.mainCharacter && length(box.position - camPos) > (isBuildingPack ? 155.0f : 115.0f)) continue;
         if (box.assetFile == "ny_blvd_city.glb") {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
