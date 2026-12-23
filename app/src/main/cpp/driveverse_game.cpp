@@ -357,23 +357,23 @@ void DriveVerseGame::buildStaticCityWorld() {
     // 1. Wet 5x5 City Avenues with raised curbs, puddles, and dashed lane markings.
     for (int i = -2; i <= 2; ++i) {
         float coord = static_cast<float>(i) * 80.0f;
-        const Vec3 roadColor{0.065f, 0.085f, 0.105f};
+        const Vec3 roadColor{0.055f, 0.095f, 0.145f};
         push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {coord, 0.0f, 0.0f}, {16.0f, 0.08f, 420.0f},
-             roadColor, 0.24f, 0.38f);
+             roadColor, 0.10f, 0.48f);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {0.0f, 0.0f, coord}, {420.0f, 0.08f, 16.0f},
-             roadColor, 0.24f, 0.38f);
+             roadColor, 0.10f, 0.48f);
         for (int side : {-1, 1}) {
-            const float edge = static_cast<float>(side) * 10.0f;
+            const float edge = static_cast<float>(side) * 10.4f;
             push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
                  "Downtown", MeshKind::Road,
-                 {coord + edge, 0.02f, 0.0f}, {3.0f, 0.08f, 420.0f},
-                 {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
+                 {coord + edge, 0.16f, 0.0f}, {3.6f, 0.32f, 420.0f},
+                 {0.66f, 0.68f, 0.72f}, 0.78f, 0.04f);
             push("Sidewalk_EW_" + std::to_string(i + 3) + "_" + std::to_string(side),
                  "Downtown", MeshKind::Road,
-                 {0.0f, 0.02f, coord + edge}, {420.0f, 0.08f, 3.0f},
-                 {0.48f, 0.50f, 0.52f}, 0.88f, 0.0f);
+                 {0.0f, 0.16f, coord + edge}, {420.0f, 0.32f, 3.6f},
+                 {0.66f, 0.68f, 0.72f}, 0.78f, 0.04f);
             const float curbEdge = static_cast<float>(side) * 8.4f;
             push("IcyRoad_Curb_NS_" + std::to_string(i + 3) + "_" +
                      std::to_string(side), "Downtown", MeshKind::Road,
@@ -386,14 +386,14 @@ void DriveVerseGame::buildStaticCityWorld() {
         }
         for (int seg = -3; seg <= 2; ++seg) {
             float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
-            const Vec3 lineColor{0.92f, 0.94f, 0.96f};
+            const Vec3 lineColor{0.98f, 0.84f, 0.18f};
             push("YellowLine_NS_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
-                 {coord, 0.04f, posAlong}, {0.35f, 0.02f, 18.0f},
+                 {coord, 0.055f, posAlong}, {0.35f, 0.03f, 18.0f},
                  lineColor, 0.5f);
             push("YellowLine_EW_" + std::to_string(i + 3) + "_" + std::to_string(seg + 3),
                  "Downtown", MeshKind::RoadLine,
-                 {posAlong, 0.04f, coord}, {18.0f, 0.02f, 0.35f},
+                 {posAlong, 0.055f, coord}, {18.0f, 0.03f, 0.35f},
                  lineColor, 0.5f);
         }
         for (int segment = 0; segment < 4; ++segment) {
@@ -403,11 +403,11 @@ void DriveVerseGame::buildStaticCityWorld() {
                 const std::string suffix = std::to_string(i + 3) + "_" +
                     std::to_string(segment + 1) + "_" + std::to_string(side);
                 push("RoadPuddle_NS_" + suffix, "Downtown", MeshKind::Road,
-                     {coord + lane, 0.05f, along}, {1.5f, 0.012f, 25.0f},
-                     {0.045f, 0.09f, 0.13f}, 0.08f, 0.52f);
+                     {coord + lane, 0.052f, along}, {1.5f, 0.012f, 25.0f},
+                     {0.14f, 0.28f, 0.42f}, 0.04f, 0.65f);
                 push("RoadPuddle_EW_" + suffix, "Downtown", MeshKind::Road,
-                     {along, 0.05f, coord + lane}, {25.0f, 0.012f, 1.5f},
-                     {0.045f, 0.09f, 0.13f}, 0.08f, 0.52f);
+                     {along, 0.052f, coord + lane}, {25.0f, 0.012f, 1.5f},
+                     {0.14f, 0.28f, 0.42f}, 0.04f, 0.65f);
             }
         }
     }
@@ -447,24 +447,11 @@ void DriveVerseGame::buildStaticCityWorld() {
     push("PetrolStation_EntryLineS", "PetrolStation", MeshKind::Road,
          {40.0f, 0.08f, -15.0f}, {0.35f, 0.02f, 18.0f}, {0.96f, 0.78f, 0.14f}, 0.40f);
     push("PetrolStation_Canopy", "PetrolStation", MeshKind::PetrolStation,
-         {40.0f, 5.4f, -40.0f}, {22.0f, 1.1f, 15.0f}, {0.88f, 0.12f, 0.10f}, 0.25f, 0.35f, 0.20f);
-    push("PetrolStation_CanopyTrim", "PetrolStation", MeshKind::PetrolStation,
-         {40.0f, 4.75f, -40.0f}, {22.2f, 0.30f, 15.2f}, {0.96f, 0.96f, 0.98f}, 0.20f, 0.15f, 0.45f);
+         {40.0f, 3.8f, -40.0f}, {26.0f, 7.6f, 20.0f}, {0.94f, 0.94f, 0.96f}, 0.28f, 0.22f, 0.0f, 0.0f, "gas_station_4k.glb", true);
     push("PetrolStation_Office", "PetrolStation", MeshKind::PetrolStation,
-         {54.0f, 2.5f, -40.0f}, {9.0f, 5.0f, 16.0f}, {0.92f, 0.93f, 0.95f}, 0.35f, 0.10f);
-    push("PetrolStation_ShopGlass", "PetrolStation", MeshKind::Building,
-         {49.4f, 2.1f, -40.0f}, {0.4f, 3.2f, 12.0f}, {0.20f, 0.55f, 0.80f}, 0.10f, 0.70f, 0.35f);
+         {55.0f, 2.8f, -40.0f}, {10.0f, 5.6f, 16.0f}, {0.94f, 0.94f, 0.96f}, 0.32f, 0.12f, 0.0f, 0.0f, "petrol_convenience_store.glb", true);
     push("PetrolStation_PriceTotem", "PetrolStation", MeshKind::PetrolStation,
          {19.0f, 4.2f, -31.0f}, {1.6f, 8.4f, 0.9f}, {0.92f, 0.15f, 0.12f}, 0.25f, 0.30f, 0.55f);
-    for (int p = 0; p < 4; ++p) {
-        float px = 31.0f + static_cast<float>(p) * 5.2f;
-        push("PetrolIsland_" + std::to_string(p + 1), "PetrolStation", MeshKind::Cathedral,
-             {px, 0.18f, -40.0f}, {2.4f, 0.36f, 4.4f}, {0.72f, 0.74f, 0.78f}, 0.75f);
-        push("PetrolPump_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 1.35f, -40.0f}, {1.1f, 2.1f, 0.85f}, {0.96f, 0.62f, 0.06f}, 0.25f, 0.45f, 0.18f);
-        push("PetrolPillar_" + std::to_string(p + 1), "PetrolStation", MeshKind::PetrolStation,
-             {px, 2.7f, -45.5f + (p % 2) * 11.0f}, {0.55f, 5.4f, 0.55f}, {0.88f, 0.90f, 0.94f}, 0.22f, 0.75f);
-    }
 
     // 4. Cleanly spaced Downtown landmarks (each on its own dedicated city block)
     push("RTO_Registration_Office", "Downtown", MeshKind::Landmark,
