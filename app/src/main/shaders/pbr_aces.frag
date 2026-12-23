@@ -127,7 +127,7 @@ void main() {
         if (luma < 0.42) {
             float iceWave = 0.5 + 0.5 * sin(fragWorldPos.x * 0.22 + sin(fragWorldPos.z * 0.17) * 2.4) * cos(fragWorldPos.z * 0.21);
             float grain = hash31(floor(fragWorldPos * 24.0));
-            float ice = clamp((1.0 - smoothstep(0.05, 0.18, sourceRoughness)) * (0.65 + 0.35 * iceWave), 0.0, 1.0);
+            float ice = clamp((1.0 - smoothstep(0.05, 0.30, sourceRoughness)) * (0.65 + 0.35 * iceWave), 0.0, 1.0);
             albedo = mix(albedo, vec3(0.085, 0.095, 0.112), 0.35) * mix(0.92, 1.08, grain);
             albedo = mix(albedo, vec3(0.14, 0.24, 0.36), ice * 0.55);
             roughness = mix(0.24, 0.05, ice);
