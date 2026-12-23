@@ -1875,8 +1875,13 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             !isSphereVisible(frustum, box.position, cameraPosition,
                              length(box.scale) * 0.5f) ||
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
-        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0;
-        if (!box.mainCharacter && length(box.position - cameraPosition) > (isBuildingPack ? 165.0f : 125.0f)) continue;
+        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
+                                    box.assetFile == "gas_station_4k.glb" ||
+                                    box.assetFile == "forest_waterfall_house.glb";
+        const float maxDist = box.assetFile == "forest_waterfall_house.glb"
+                                  ? 270.0f
+                                  : (isBuildingPack ? 165.0f : 125.0f);
+        if (!box.mainCharacter && length(box.position - cameraPosition) > maxDist) continue;
         auto model = gltfModels_.find(box.assetFile);
         if (model != gltfModels_.end()) {
             model->second.lastUsedFrame = frameNumber_;
@@ -2045,8 +2050,13 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
-        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0;
-        if (!box.mainCharacter && length(box.position - camPos) > (isBuildingPack ? 155.0f : 115.0f)) continue;
+        const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
+                                    box.assetFile == "gas_station_4k.glb" ||
+                                    box.assetFile == "forest_waterfall_house.glb";
+        const float maxDist = box.assetFile == "forest_waterfall_house.glb"
+                                  ? 260.0f
+                                  : (isBuildingPack ? 155.0f : 115.0f);
+        if (!box.mainCharacter && length(box.position - camPos) > maxDist) continue;
         if (box.assetFile == "ny_blvd_city.glb") {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
