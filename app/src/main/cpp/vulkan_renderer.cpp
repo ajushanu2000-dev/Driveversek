@@ -1877,8 +1877,8 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
         const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
                                     box.assetFile == "gas_station_4k.glb" ||
-                                    box.assetFile == "forest_waterfall_house.glb";
-        const float maxDist = box.assetFile == "forest_waterfall_house.glb"
+                                    box.assetFile == "forest_waterfall_house (1).glb";
+        const float maxDist = box.assetFile == "forest_waterfall_house (1).glb"
                                   ? 270.0f
                                   : (isBuildingPack ? 165.0f : 125.0f);
         if (!box.mainCharacter && length(box.position - cameraPosition) > maxDist) continue;
@@ -2052,8 +2052,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
             !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
                                     box.assetFile == "gas_station_4k.glb" ||
-                                    box.assetFile == "forest_waterfall_house.glb";
-        const float maxDist = box.assetFile == "forest_waterfall_house.glb"
+                                    box.assetFile == "forest_waterfall_house (1).glb";
+        const float maxDist = box.assetFile == "forest_waterfall_house (1).glb"
                                   ? 260.0f
                                   : (isBuildingPack ? 155.0f : 115.0f);
         if (!box.mainCharacter && length(box.position - camPos) > maxDist) continue;
