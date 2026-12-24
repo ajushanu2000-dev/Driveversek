@@ -131,15 +131,23 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
 
     // Static building/landmark/wall colliders
     for (const StaticMesh& m : game.staticMeshes()) {
+        if (m.name == "SouthTunnel_Arch" || m.name == "East_Tunnel_Entrance" || m.name == "PetrolStation_Canopy") continue;
         const bool solid =
             m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
             m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral ||
             m.kind == MeshKind::VoxelTower ||
+            m.kind == MeshKind::PetrolStation || m.kind == MeshKind::CupmarkedStone ||
+            m.kind == MeshKind::Aircraft || m.kind == MeshKind::LightPole ||
+            m.kind == MeshKind::Goalpost || m.kind == MeshKind::ForestTree ||
             m.kind == MeshKind::Bridge || m.name.find("Sidewalk_") == 0;
         if (!solid) continue;
-        const float hx = std::max(0.25f, m.scale.x * 0.48f);
+        float hx = std::max(0.25f, m.scale.x * 0.48f);
         const float hy = std::max(0.25f, m.scale.y * 0.50f);
-        const float hz = std::max(0.25f, m.scale.z * 0.48f);
+        float hz = std::max(0.25f, m.scale.z * 0.48f);
+        if (m.kind == MeshKind::ForestTree) {
+            hx = std::min(hx, 3.5f);
+            hz = std::min(hz, 3.5f);
+        }
         if (hx > 150.0f || hz > 150.0f) continue;
 
         JPH::BoxShapeSettings shape(JPH::Vec3(hx, hy, hz));
@@ -264,15 +272,12 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
         const VehicleInstance& v = vehicles[i];
         intendedVel[i] = v.velocity;
 
-        const float speedMps = std::hypot(v.velocity.x, v.velocity.z);
-        if (v.isPlayerControlled || speedMps > 0.2f) {
-            bi.SetPositionAndRotation(
-                id,
-                JPH::RVec3(v.position.x, v.position.y + impl_->vehicleHalfHeights[i], v.position.z),
-                JPH::Quat::sRotation(JPH::Vec3::sAxisY(), v.yawRad),
-                JPH::EActivation::Activate);
-            bi.SetLinearVelocity(id, JPH::Vec3(v.velocity.x, 0.0f, v.velocity.z));
-        }
+        bi.SetPositionAndRotation(
+            id,
+            JPH::RVec3(v.position.x, v.position.y + impl_->vehicleHalfHeights[i], v.position.z),
+            JPH::Quat::sRotation(JPH::Vec3::sAxisY(), v.yawRad),
+            JPH::EActivation::Activate);
+        bi.SetLinearVelocity(id, JPH::Vec3(v.velocity.x, 0.0f, v.velocity.z));
     }
     const int activeIdx = game.player().activeVehicleIndex;
     const Vec3 playerIntendedVel = game.player().velocity;
@@ -359,17 +364,27 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
         const float dz = vel.GetZ() - intendedVel[i].z;
         const float impulse = std::hypot(dx, dz);
 
-        if (impulse > 2.2f) {
+        if (impulse > 1.8f) {
             v.position.x = static_cast<float>(pos.GetX());
             v.position.z = static_cast<float>(pos.GetZ());
             v.velocity.x = vel.GetX();
             v.velocity.z = vel.GetZ();
             v.speedKmh = std::hypot(vel.GetX(), vel.GetZ()) * 3.6f;
-            if (impulse > 4.5f) {
-               v.health = std::max(10.0f, v.health - impulse * (1.2f + 0.08f * impulse));
-if (static_cast<int>(i) == activeIdx) {
-    game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f); if (i < impl_->suspVel.size()) impl_->suspVel[i] -= std::min(impulse * 0.04f, 0.18f);
-}
+            if (impulse > 3.2f) {
+                const float sinY = std::sin(v.yawRad);
+                const float cosY = std::cos(v.yawRad);
+                const float dvx = vel.GetX() - intendedVel[i].x;
+                const float dvz = vel.GetZ() - intendedVel[i].z;
+                const Vec3 localImpactDir{
+                    dvx * cosY - dvz * sinY,
+                    0.0f,
+                    dvx * sinY + dvz * cosY
+                };
+                game.applyVehicleCrashDamage(i, localImpactDir, impulse);
+                if (static_cast<int>(i) == activeIdx) {
+                    game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f);
+                    if (i < impl_->suspVel.size()) impl_->suspVel[i] -= std::min(impulse * 0.04f, 0.18f);
+                }
             }
             if (static_cast<int>(i) == activeIdx) {
                 game.playerMutable().position.x = v.position.x;
@@ -396,6 +411,7 @@ if (static_cast<int>(i) == activeIdx) {
             pm.velocity.x = vel.GetX();
             pm.velocity.z = vel.GetZ();
             pm.fallTimer = std::max(pm.fallTimer, 1.5f);
+                game.applyPlayerDamage(std::min(impulse * 4.5f, 35.0f));
         }
     }
 
