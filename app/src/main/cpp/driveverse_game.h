@@ -328,6 +328,15 @@ struct VehicleInstance {
     int aiLaneIndex = 0;
     float aiTargetSpeedKmh = 45.0f;
     bool offeringLift = false;
+    float dentFront = 0.0f;
+    float dentRear = 0.0f;
+    float dentLeft = 0.0f;
+    float dentRight = 0.0f;
+    float windshieldCrack = 0.0f;
+    bool isWrecked = false;
+    float lastCrashImpulse = 0.0f;
+    bool sirenActive = false;
+    float sirenPhase = 0.0f;
 };
 
 // ============================================================================
@@ -343,6 +352,9 @@ struct WalkingNPC {
     Vec3 patrolMin;
     Vec3 patrolMax;
     Vec3 shirtColor{0.2f, 0.5f, 0.8f};
+    float health = 100.0f;
+    float knockdownTimer = 0.0f;
+    Vec3 velocity{0.0f, 0.0f, 0.0f};
 };
 
 struct FootballPlayer {
@@ -369,11 +381,116 @@ struct ExpressTrainState {
     int coachCount = 6;
 };
 
+enum class PoliceAIState : uint8_t {
+    Patrol,
+    Investigate,
+    Pursuit,
+    Search,
+    ReturnToPatrol,
+    Arrest
+};
+
+enum class CrimeType : uint8_t {
+    Speeding = 0,
+    RecklessCollision = 1,
+    PropertyDestruction = 2,
+    AssaultNPC = 3,
+    PoliceRamming = 4,
+    EvadingArrest = 5
+};
+
+enum class OfficerAnimState : uint8_t {
+    Idle,
+    Walk,
+    Run,
+    Investigate,
+    Radio,
+    Arrest
+};
+
+struct PoliceDetectionConfig {
+    float sightRange = 75.0f;
+    float sightCosHalfFov = 0.35f;
+    float nightSightMultiplier = 0.72f;
+    float speedingThresholdKmh = 135.0f;
+    float recklessImpactKmh = 42.0f;
+    float wantedDecayDelaySec = 14.0f;
+    float wantedDecayStepSec = 10.0f;
+    float crimeEventCooldownSec = 3.5f;
+    float radioCooldownSec = 4.0f;
+    float minSpawnDist = 45.0f;
+    float maxSpawnDist = 140.0f;
+};
+
+struct PoliceRadioMessage {
+    std::string code;
+    std::string text;
+    float timestampSec = 0.0f;
+    int wantedLevel = 0;
+    int unitId = -1;
+};
+
+struct PoliceVehicleUnit {
+    int unitId = 0;
+    int vehicleIndex = -1;
+    PoliceAIState state = PoliceAIState::Patrol;
+    Vec3 homePos{0.0f, 0.0f, 0.0f};
+    Vec3 targetPos{0.0f, 0.0f, 0.0f};
+    Vec3 nextWaypoint{0.0f, 0.0f, 0.0f};
+    Vec3 lastKnownPlayerPos{0.0f, 0.0f, 0.0f};
+    Vec3 lastCheckPos{0.0f, 0.0f, 0.0f};
+    float stateTimerSec = 0.0f;
+    float stuckTimerSec = 0.0f;
+    float recoveryTimerSec = 0.0f;
+    float aiUpdateAccum = 0.0f;
+    float flankSign = 1.0f;
+    float followDistance = 11.0f;
+    bool active = false;
+    bool hasLineOfSight = false;
+};
+
+struct PoliceOfficer {
+    int unitId = 0;
+    PoliceAIState state = PoliceAIState::Patrol;
+    OfficerAnimState animState = OfficerAnimState::Idle;
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec3 velocity{0.0f, 0.0f, 0.0f};
+    Vec3 homePos{0.0f, 0.0f, 0.0f};
+    Vec3 targetPos{0.0f, 0.0f, 0.0f};
+    float yawRad = 0.0f;
+    float walkCycle = 0.0f;
+    float moveBlend = 0.0f;
+    float stateTimerSec = 0.0f;
+    float aiUpdateAccum = 0.0f;
+    float health = 100.0f;
+    float knockdownTimer = 0.0f;
+    int assignedVehicleIndex = -1;
+    bool inVehicle = false;
+    bool flashlightOn = false;
+    bool active = false;
+    bool hasLineOfSight = false;
+};
+
 struct PoliceSystem {
     int wantedStars = 0;
+    float crimeHeat = 0.0f;
     float chaseTimerSec = 0.0f;
+    float timeSinceLastSeenSec = 0.0f;
+    float wantedDecayAccumSec = 0.0f;
+    float simulationClockSec = 0.0f;
+    float sirenAudioIntensity = 0.0f;
+    bool sirenAudioWail = false;
     bool playerArrested = false;
+    int arrestCount = 0;
     int patrolVehicleIndex = -1;
+    Vec3 lastKnownPlayerPos{0.0f, 0.0f, 0.0f};
+    Vec3 lastKnownPlayerVel{0.0f, 0.0f, 0.0f};
+    PoliceDetectionConfig config;
+    std::array<float, 6> lastCrimeTimeByType{{-100.0f, -100.0f, -100.0f, -100.0f, -100.0f, -100.0f}};
+    std::array<float, 8> lastRadioTimeByChannel{{-100.0f, -100.0f, -100.0f, -100.0f, -100.0f, -100.0f, -100.0f, -100.0f}};
+    std::vector<PoliceVehicleUnit> vehicleUnits;
+    std::vector<PoliceOfficer> officers;
+    std::vector<PoliceRadioMessage> radioLog;
 };
 
 struct PetrolStationState {
@@ -441,6 +558,10 @@ struct PlayerState {
     float fallProgress = 0.0f;
     float jigglePos = 0.0f;
     float jiggleVel = 0.0f;
+    float health = 100.0f;
+    float maxHealth = 100.0f;
+    bool isDead = false;
+    float respawnTimer = 0.0f;
 };
 
 
@@ -488,6 +609,12 @@ public:
     const FootballMatchState& football() const { return football_; }
     const ExpressTrainState& train() const { return train_; }
     const PoliceSystem& police() const { return police_; }
+    void reportCrime(CrimeType crime, const Vec3& location, float severityScale = 1.0f);
+    void applyVehicleCrashDamage(size_t vehicleIndex, const Vec3& localImpactDir, float impulse);
+    void applyPlayerDamage(float amount);
+    std::string serializePoliceState() const;
+    bool deserializePoliceState(const std::string& data);
+    PoliceSystem& policeMutable() { return police_; }
     const PetrolStationState& petrolStation() const { return petrolStation_; }
     const std::vector<StockTicker>& stockMarket() const { return stockMarket_; }
     const BankLoanState& economy() const { return economy_; }
@@ -517,6 +644,13 @@ private:
     void stepFootball(float dt);
     void stepTrain(float dt);
     void stepPolice(float dt);
+    void initializePolicePool();
+    void broadcastPoliceRadio(int channel, const std::string& code, const std::string& text, int unitId);
+    bool hasPoliceLineOfSight(const Vec3& from, const Vec3& to) const;
+    Vec3 computeNextRoadWaypoint(const Vec3& from, const Vec3& goal) const;
+    void stepPoliceVehicle(PoliceVehicleUnit& unit, float dt, bool isNight);
+    void stepPoliceOfficer(PoliceOfficer& officer, float dt, bool isNight);
+    void repositionInactivePoliceUnit(PoliceVehicleUnit& unit);
     void stepPetrolStationAndMorningTanker(float dt);
     void stepStockMarketTick(float dt);
     void updateChaseCamera(float dt);
