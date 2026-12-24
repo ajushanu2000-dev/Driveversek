@@ -1859,25 +1859,719 @@ void DriveVerseGame::stepTrain(float dt) {
     }
 }
 
+void DriveVerseGame::applyPlayerDamage(float amount) {
+if (amount <= 0.0f || player_.isDead) return;
+player_.health = std::max(0.0f, player_.health - amount);
+if (player_.health <= 0.0f) {
+player_.isDead = true;
+player_.respawnTimer = 3.0f;
+player_.fallTimer = 3.0f;
+}
+}
+
+void DriveVerseGame::applyVehicleCrashDamage(size_t vehicleIndex, const Vec3& localImpactDir, float impulse) {
+    if (vehicleIndex >= vehicles_.size() || impulse <= 0.5f) return;
+    VehicleInstance& v = vehicles_[vehicleIndex];
+    const float dmg = clampf(impulse * (1.35f + 0.08f * impulse), 2.5f, 48.0f);
+    v.health = std::max(0.0f, v.health - dmg);
+    v.lastCrashImpulse = impulse;
+
+    bool dented = false;
+    if (localImpactDir.z >= 0.25f) {
+        v.dentFront = clampf(v.dentFront + dmg * 0.018f, 0.0f, 1.0f);
+        dented = true;
+    } else if (localImpactDir.z <= -0.25f) {
+        v.dentRear = clampf(v.dentRear + dmg * 0.018f, 0.0f, 1.0f);
+        dented = true;
+    }
+    if (localImpactDir.x >= 0.25f) {
+        v.dentRight = clampf(v.dentRight + dmg * 0.018f, 0.0f, 1.0f);
+        dented = true;
+    } else if (localImpactDir.x <= -0.25f) {
+        v.dentLeft = clampf(v.dentLeft + dmg * 0.018f, 0.0f, 1.0f);
+        dented = true;
+    }
+    if (!dented) {
+        v.dentFront = clampf(v.dentFront + dmg * 0.012f, 0.0f, 1.0f);
+    }
+
+    if (impulse > 4.0f || (localImpactDir.z > 0.2f && impulse > 2.5f)) {
+        v.windshieldCrack = clampf(v.windshieldCrack + dmg * 0.016f, 0.0f, 1.0f);
+        for (int g = 0; g < 2 && debris_.size() < 260; ++g) {
+            DebrisChunk d{};
+            d.position = v.position + Vec3{0.0f, 1.2f, 0.0f};
+            d.velocity = Vec3{(g == 0 ? -1.8f : 1.8f), 2.4f + g * 0.6f, (localImpactDir.z >= 0.0f ? 2.2f : -2.2f)};
+            d.scale = {0.22f, 0.14f, 0.04f};
+            d.albedo = {0.72f, 0.86f, 0.96f};
+            d.yawRad = v.yawRad + g * 0.8f;
+            d.spinRate = 6.0f;
+            d.lifetime = 6.0f;
+            d.isGlass = true;
+            debris_.push_back(d);
+        }
+    }
+
+    if (v.health <= 0.0f) {
+        v.isWrecked = true;
+        v.hazardLightsOn = true;
+        v.speedKmh = 0.0f;
+        v.engineRpm = 0.0f;
+    }
+
+    if (v.isPlayerControlled && impulse > 5.0f) {
+        applyPlayerDamage(clampf((impulse - 4.0f) * 2.8f, 3.0f, 32.0f));
+    }
+}
+
+void DriveVerseGame::initializePolicePool() {
+    police_.vehicleUnits.clear();
+    police_.officers.clear();
+    police_.radioLog.clear();
+    police_.patrolVehicleIndex = -1;
+
+    int uid = 0;
+    for (size_t i = 0; i < vehicles_.size(); ++i) {
+        const VehicleInstance& v = vehicles_[i];
+        if (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catalog_.size() && catalog_[static_cast<size_t>(v.specIndex)].isPolice) {
+            PoliceVehicleUnit unit{};
+            unit.unitId = uid;
+            unit.vehicleIndex = static_cast<int>(i);
+            unit.state = PoliceAIState::Patrol;
+            unit.homePos = v.position;
+            unit.targetPos = v.position;
+            unit.nextWaypoint = v.position;
+            unit.lastKnownPlayerPos = v.position;
+            unit.lastCheckPos = v.position;
+            unit.flankSign = (uid % 2 == 0) ? 1.0f : -1.0f;
+            unit.followDistance = 10.5f + static_cast<float>(uid) * 3.5f;
+            unit.active = true;
+            police_.vehicleUnits.push_back(unit);
+            if (police_.patrolVehicleIndex < 0) {
+                police_.patrolVehicleIndex = static_cast<int>(i);
+            }
+            ++uid;
+        }
+    }
+
+    static const std::array<Vec3, 6> kOfficerSpawns{{
+        {-80.0f, 0.0f, -40.0f},
+        {80.0f, 0.0f, -40.0f},
+        {0.0f, 0.0f, 80.0f},
+        {-80.0f, 0.0f, 80.0f},
+        {80.0f, 0.0f, 80.0f},
+        {0.0f, 0.0f, -80.0f}
+    }};
+
+    for (size_t i = 0; i < kOfficerSpawns.size(); ++i) {
+        Vec3 pos = kOfficerSpawns[i];
+        pos.x += 9.5f;
+        if (overlapsBuilding(staticMeshes_, pos, 0.45f, 0.45f)) {
+            pos.x = kOfficerSpawns[i].x - 9.5f;
+        }
+        PoliceOfficer o{};
+        o.unitId = static_cast<int>(i);
+        o.state = PoliceAIState::Patrol;
+        o.animState = OfficerAnimState::Walk;
+        o.position = pos;
+        o.homePos = pos;
+        o.targetPos = pos + Vec3{0.0f, 0.0f, 18.0f};
+        if (!police_.vehicleUnits.empty()) {
+            o.assignedVehicleIndex = police_.vehicleUnits[i % police_.vehicleUnits.size()].vehicleIndex;
+        }
+        o.active = true;
+        police_.officers.push_back(o);
+    }
+}
+
+void DriveVerseGame::broadcastPoliceRadio(int channel, const std::string& code, const std::string& text, int unitId) {
+    const int ch = ((channel % 8) + 8) % 8;
+    const float lastTime = police_.lastRadioTimeByChannel[static_cast<size_t>(ch)];
+    if ((police_.simulationClockSec - lastTime) < police_.config.radioCooldownSec) return;
+    police_.lastRadioTimeByChannel[static_cast<size_t>(ch)] = police_.simulationClockSec;
+
+    PoliceRadioMessage msg{code, text, police_.simulationClockSec, police_.wantedStars, unitId};
+    if (police_.radioLog.size() >= 32) {
+        police_.radioLog.erase(police_.radioLog.begin());
+    }
+    police_.radioLog.push_back(std::move(msg));
+}
+
+bool DriveVerseGame::hasPoliceLineOfSight(const Vec3& from, const Vec3& to) const {
+    const bool isNight = (timeOfDayHours_ < 6.0f || timeOfDayHours_ >= 19.0f);
+    const float maxRange = police_.config.sightRange * (isNight ? police_.config.nightSightMultiplier : 1.0f);
+    const Vec3 delta = to - from;
+    const float dist = length(delta);
+    if (dist > maxRange) return false;
+    for (int s = 1; s <= 9; ++s) {
+        const float t = static_cast<float>(s) * 0.1f;
+        const Vec3 pt = from + delta * t;
+        if (overlapsBuilding(staticMeshes_, pt, 0.35f, 0.35f)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Vec3 DriveVerseGame::computeNextRoadWaypoint(const Vec3& from, const Vec3& goal) const {
+    if (length(goal - from) < 28.0f && hasPoliceLineOfSight(from, goal)) {
+        return goal;
+    }
+    auto snapGrid = [](float coord) -> float {
+        return clampf(std::round(coord / 80.0f) * 80.0f, -160.0f, 160.0f);
+    };
+    const float fx = snapGrid(from.x);
+    const float fz = snapGrid(from.z);
+    const float gx = snapGrid(goal.x);
+    const float gz = snapGrid(goal.z);
+
+    if (std::abs(fx - gx) < 1.0f && std::abs(fz - gz) < 1.0f) {
+        return goal;
+    }
+
+    const float dx = gx - fx;
+    const float dz = gz - fz;
+    const Vec3 stepX{clampf(fx + (dx > 0.0f ? 80.0f : -80.0f), -160.0f, 160.0f), 0.0f, fz};
+    const Vec3 stepZ{fx, 0.0f, clampf(fz + (dz > 0.0f ? 80.0f : -80.0f), -160.0f, 160.0f)};
+
+    const bool canX = std::abs(dx) >= 1.0f && !overlapsBuilding(staticMeshes_, stepX, 1.5f, 1.5f);
+    const bool canZ = std::abs(dz) >= 1.0f && !overlapsBuilding(staticMeshes_, stepZ, 1.5f, 1.5f);
+
+    if (canX && canZ) {
+        return (std::abs(dx) >= std::abs(dz)) ? stepX : stepZ;
+    }
+    if (canX) return stepX;
+    if (canZ) return stepZ;
+    return {gx, 0.0f, gz};
+}
+
+void DriveVerseGame::reportCrime(CrimeType crime, const Vec3& location, float severityScale) {
+    const size_t idx = static_cast<size_t>(crime);
+    if (idx >= police_.lastCrimeTimeByType.size()) return;
+    if ((police_.simulationClockSec - police_.lastCrimeTimeByType[idx]) < police_.config.crimeEventCooldownSec) {
+        return;
+    }
+    police_.lastCrimeTimeByType[idx] = police_.simulationClockSec;
+
+    float baseHeat = 18.0f;
+    const char* radioCode = "10-31";
+    const char* radioText = "Crime in progress";
+    switch (crime) {
+        case CrimeType::Speeding: baseHeat = 18.0f; radioCode = "10-31"; radioText = "High-speed suspect spotted"; break;
+        case CrimeType::RecklessCollision: baseHeat = 24.0f; radioCode = "10-32"; radioText = "Reckless collision reported"; break;
+        case CrimeType::PropertyDestruction: baseHeat = 32.0f; radioCode = "10-32"; radioText = "Property destruction reported"; break;
+        case CrimeType::AssaultNPC: baseHeat = 45.0f; radioCode = "10-71"; radioText = "Pedestrian hit and run"; break;
+        case CrimeType::PoliceRamming: baseHeat = 55.0f; radioCode = "10-99"; radioText = "Officer unit rammed - backup requested"; break;
+        case CrimeType::EvadingArrest: baseHeat = 30.0f; radioCode = "10-31"; radioText = "Suspect evading arrest"; break;
+    }
+
+    const int prevStars = police_.wantedStars;
+    const float heat = baseHeat * clampf(severityScale, 0.5f, 2.5f);
+    police_.crimeHeat = clampf(police_.crimeHeat + heat, 0.0f, 260.0f);
+
+    if (police_.crimeHeat >= 200.0f) police_.wantedStars = 5;
+    else if (police_.crimeHeat >= 140.0f) police_.wantedStars = 4;
+    else if (police_.crimeHeat >= 90.0f) police_.wantedStars = 3;
+    else if (police_.crimeHeat >= 45.0f) police_.wantedStars = 2;
+    else if (police_.crimeHeat >= 15.0f) police_.wantedStars = 1;
+    else police_.wantedStars = 0;
+
+    police_.lastKnownPlayerPos = location;
+    police_.timeSinceLastSeenSec = 0.0f;
+    police_.wantedDecayAccumSec = 0.0f;
+
+    if (police_.wantedStars > prevStars) {
+        broadcastPoliceRadio(1, radioCode, radioText, -1);
+        for (auto& u : police_.vehicleUnits) {
+            if (!u.active) continue;
+            if (police_.wantedStars > u.unitId) {
+                u.state = PoliceAIState::Pursuit;
+                u.lastKnownPlayerPos = location;
+                u.stateTimerSec = 0.0f;
+            } else if (u.state == PoliceAIState::Patrol) {
+                u.state = PoliceAIState::Investigate;
+                u.lastKnownPlayerPos = location;
+                u.stateTimerSec = 0.0f;
+            }
+        }
+        for (auto& o : police_.officers) {
+            if (!o.active || o.inVehicle) continue;
+            o.state = (length(location - o.position) < 95.0f) ? PoliceAIState::Pursuit : PoliceAIState::Investigate;
+            o.targetPos = location;
+            o.stateTimerSec = 0.0f;
+        }
+    }
+}
+
+void DriveVerseGame::repositionInactivePoliceUnit(PoliceVehicleUnit& unit) {
+    if (unit.state != PoliceAIState::Patrol && unit.state != PoliceAIState::ReturnToPatrol) return;
+    if (unit.vehicleIndex < 0 || static_cast<size_t>(unit.vehicleIndex) >= vehicles_.size()) return;
+    VehicleInstance& v = vehicles_[static_cast<size_t>(unit.vehicleIndex)];
+    if (v.isPlayerControlled || v.isWrecked) return;
+    if (length(player_.position - v.position) <= police_.config.maxSpawnDist) return;
+
+    const Vec3 fwd{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
+    static const float kGrid[5] = {-160.0f, -80.0f, 0.0f, 80.0f, 160.0f};
+    for (float gx : kGrid) {
+        for (float gz : kGrid) {
+            Vec3 cand{gx, 0.0f, gz};
+            Vec3 toCand = cand - player_.position;
+            float dist = length(toCand);
+            if (dist < police_.config.minSpawnDist || dist > police_.config.maxSpawnDist) continue;
+            float dotFwd = (toCand.x * fwd.x + toCand.z * fwd.z) / std::max(dist, 0.001f);
+            if (dotFwd > 0.1f) continue;
+            if (overlapsBuilding(staticMeshes_, cand, 2.2f, 2.2f)) continue;
+            bool clearVeh = true;
+            for (size_t j = 0; j < vehicles_.size(); ++j) {
+                if (static_cast<int>(j) == unit.vehicleIndex) continue;
+                if (length(vehicles_[j].position - cand) < 9.0f) {
+                    clearVeh = false;
+                    break;
+                }
+            }
+            if (!clearVeh) continue;
+            v.position = cand;
+            v.speedKmh = 0.0f;
+            v.velocity = {0.0f, 0.0f, 0.0f};
+            unit.targetPos = cand;
+            unit.nextWaypoint = cand;
+            unit.lastCheckPos = cand;
+            return;
+        }
+    }
+}
+
+void DriveVerseGame::stepPoliceVehicle(PoliceVehicleUnit& unit, float dt, bool isNight) {
+    if (!unit.active || unit.vehicleIndex < 0 || static_cast<size_t>(unit.vehicleIndex) >= vehicles_.size()) return;
+    VehicleInstance& v = vehicles_[static_cast<size_t>(unit.vehicleIndex)];
+    if (v.isPlayerControlled || v.isWrecked) return;
+
+    unit.stateTimerSec += dt;
+    const float distToPlayer = length(player_.position - v.position);
+    const float aiInterval = (distToPlayer < 60.0f) ? (1.0f / 60.0f) : ((distToPlayer <= 140.0f) ? (1.0f / 20.0f) : (1.0f / 5.0f));
+    unit.aiUpdateAccum += dt;
+    const bool updateDecision = (unit.aiUpdateAccum >= aiInterval);
+    if (updateDecision) {
+        unit.aiUpdateAccum = 0.0f;
+    }
+
+    if (updateDecision && (unit.state == PoliceAIState::Patrol || unit.state == PoliceAIState::ReturnToPatrol)) {
+        repositionInactivePoliceUnit(unit);
+    }
+
+    Vec3 goal = unit.homePos;
+    float targetSpeedKmh = 46.0f;
+    bool siren = false;
+
+    const bool assignedToChase = (police_.wantedStars > unit.unitId);
+    if (unit.state == PoliceAIState::Pursuit && assignedToChase) {
+        const Vec3 right{std::cos(player_.yawRad), 0.0f, -std::sin(player_.yawRad)};
+        const Vec3 offset = right * (unit.flankSign * 4.0f) - Vec3{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)} * unit.followDistance;
+        goal = police_.lastKnownPlayerPos + offset;
+        targetSpeedKmh = 140.0f + static_cast<float>(police_.wantedStars) * 14.0f;
+        siren = true;
+        v.headlightsOn = true;
+    } else if (unit.state == PoliceAIState::Investigate) {
+        goal = unit.lastKnownPlayerPos;
+        targetSpeedKmh = 72.0f;
+        siren = (police_.wantedStars >= 1);
+    } else if (unit.state == PoliceAIState::Search) {
+        const float sweepAngle = unit.stateTimerSec * 0.45f + unit.unitId * 2.1f;
+        goal = police_.lastKnownPlayerPos + Vec3{std::cos(sweepAngle) * 32.0f, 0.0f, std::sin(sweepAngle) * 32.0f};
+        targetSpeedKmh = 65.0f;
+        siren = true;
+        if (police_.timeSinceLastSeenSec > police_.config.wantedDecayDelaySec) {
+            unit.state = PoliceAIState::ReturnToPatrol;
+            unit.stateTimerSec = 0.0f;
+        }
+    } else {
+        siren = false;
+        v.headlightsOn = isNight;
+        targetSpeedKmh = 42.0f + static_cast<float>(unit.unitId % 3) * 5.0f;
+        if (length(unit.targetPos - v.position) < 12.0f || unit.stateTimerSec > 18.0f) {
+            static const float kGrid[5] = {-160.0f, -80.0f, 0.0f, 80.0f, 160.0f};
+            const int idx = static_cast<int>(police_.simulationClockSec * 0.3f + unit.unitId * 7.0f) % 25;
+            unit.targetPos = {kGrid[idx % 5], 0.0f, kGrid[(idx / 5) % 5]};
+            unit.stateTimerSec = 0.0f;
+        }
+        goal = unit.targetPos;
+    }
+
+    v.sirenActive = siren;
+    if (siren) {
+        v.sirenPhase += dt * 7.5f;
+    }
+
+    if (updateDecision) {
+        unit.nextWaypoint = computeNextRoadWaypoint(v.position, goal);
+    }
+
+    if (std::abs(v.speedKmh) < 4.5f && targetSpeedKmh > 10.0f) {
+        unit.stuckTimerSec += dt;
+        if (unit.stuckTimerSec > 1.2f && unit.recoveryTimerSec <= 0.0f) {
+            unit.recoveryTimerSec = 1.1f;
+            unit.stuckTimerSec = 0.0f;
+            unit.flankSign = -unit.flankSign;
+        }
+    } else {
+        unit.stuckTimerSec = std::max(0.0f, unit.stuckTimerSec - dt * 2.0f);
+    }
+
+    float throttle = 0.0f;
+    if (unit.recoveryTimerSec > 0.0f) {
+        unit.recoveryTimerSec -= dt;
+        v.steerAngleRad = unit.flankSign * 0.45f;
+        throttle = -0.65f;
+    } else {
+        const Vec3 toWp = unit.nextWaypoint - v.position;
+        float desiredYaw = std::atan2(toWp.x, toWp.z);
+
+        // Multi-whisker obstacle avoidance (left/center/right 8m & 14m probes)
+        const float fwdX = std::sin(v.yawRad);
+        const float fwdZ = std::cos(v.yawRad);
+        const float rgtX = std::cos(v.yawRad);
+        const float rgtZ = -std::sin(v.yawRad);
+        auto blocked = [&](const Vec3& p) -> bool {
+            if (overlapsBuilding(staticMeshes_, p, 1.4f, 1.4f)) return true;
+            for (size_t j = 0; j < vehicles_.size(); ++j) {
+                if (static_cast<int>(j) == unit.vehicleIndex) continue;
+                if (length(vehicles_[j].position - p) < 3.6f) return true;
+            }
+            return false;
+        };
+        float avoidBias = 0.0f;
+        for (float d : {8.0f, 14.0f}) {
+            const Vec3 pCenter = v.position + Vec3{fwdX * d, 0.0f, fwdZ * d};
+            const Vec3 pLeft = v.position + Vec3{(fwdX - rgtX * 0.45f) * d, 0.0f, (fwdZ - rgtZ * 0.45f) * d};
+            const Vec3 pRight = v.position + Vec3{(fwdX + rgtX * 0.45f) * d, 0.0f, (fwdZ + rgtZ * 0.45f) * d};
+            if (blocked(pCenter)) {
+                avoidBias += blocked(pLeft) ? 0.55f : -0.55f;
+            } else {
+                if (blocked(pLeft)) avoidBias += 0.30f;
+                if (blocked(pRight)) avoidBias -= 0.30f;
+            }
+        }
+
+        float angleDiff = desiredYaw - v.yawRad;
+        while (angleDiff > 3.14159265f) angleDiff -= 6.2831853f;
+        while (angleDiff < -3.14159265f) angleDiff += 6.2831853f;
+        const float targetSteer = clampf(angleDiff * 0.85f + avoidBias, -0.55f, 0.55f);
+        v.steerAngleRad += (targetSteer - v.steerAngleRad) * clampf(dt * 8.0f, 0.0f, 1.0f);
+
+        const float speedErr = targetSpeedKmh - v.speedKmh;
+        throttle = (speedErr > 4.0f) ? clampf(speedErr / 40.0f, 0.25f, 1.0f) : ((speedErr < -8.0f) ? -0.45f : 0.05f);
+    }
+
+    v.aiTargetSpeedKmh = targetSpeedKmh;
+    stepVehicleTransmission(v, throttle, dt);
+    const float speedMps = v.speedKmh / 3.6f;
+    if (std::abs(speedMps) > 0.05f) {
+        const float turnRate = (speedMps / 2.75f) * std::tan(v.steerAngleRad);
+        v.yawRad += turnRate * dt;
+        const Vec3 fwd{std::sin(v.yawRad), 0.0f, std::cos(v.yawRad)};
+        const Vec3 nextPos = v.position + fwd * (speedMps * dt);
+        if (!overlapsBuilding(staticMeshes_, nextPos, 1.25f, 1.25f)) {
+            v.position = nextPos;
+            v.velocity = fwd * speedMps;
+        } else {
+            v.speedKmh *= -0.15f;
+        }
+    }
+}
+
+void DriveVerseGame::stepPoliceOfficer(PoliceOfficer& officer, float dt, bool isNight) {
+    if (!officer.active || officer.inVehicle) return;
+    officer.flashlightOn = isNight && !officer.inVehicle;
+
+    if (officer.knockdownTimer > 0.0f) {
+        officer.knockdownTimer = std::max(0.0f, officer.knockdownTimer - dt);
+        officer.position = officer.position + officer.velocity * dt;
+        officer.velocity = officer.velocity * std::max(0.0f, 1.0f - dt * 4.5f);
+        officer.animState = OfficerAnimState::Idle;
+        return;
+    }
+
+    for (const auto& veh : vehicles_) {
+        if (std::abs(veh.speedKmh) > 8.0f && length(veh.position - officer.position) < 2.2f) {
+            const Vec3 away = officer.position - veh.position;
+            const float d = std::max(length(away), 0.001f);
+            officer.velocity = away * (std::abs(veh.speedKmh) * 0.14f / d);
+            officer.knockdownTimer = 2.2f;
+            officer.health = std::max(0.0f, officer.health - std::abs(veh.speedKmh) * 0.4f);
+            return;
+        }
+    }
+
+    officer.stateTimerSec += dt;
+    const float distToPlayer = length(player_.position - officer.position);
+    const float aiInterval = (distToPlayer < 50.0f) ? (1.0f / 60.0f) : (1.0f / 15.0f);
+    officer.aiUpdateAccum += dt;
+    if (officer.aiUpdateAccum >= aiInterval) {
+        officer.aiUpdateAccum = 0.0f;
+        officer.hasLineOfSight = hasPoliceLineOfSight(officer.position + Vec3{0.0f, 1.5f, 0.0f}, player_.position + Vec3{0.0f, 1.2f, 0.0f});
+    }
+
+    const Vec3 prevPos = officer.position;
+    float moveSpeed = 0.0f;
+    Vec3 goal = officer.targetPos;
+
+    if (officer.state == PoliceAIState::Pursuit || officer.state == PoliceAIState::Arrest) {
+        goal = (officer.hasLineOfSight) ? player_.position : police_.lastKnownPlayerPos;
+        const float distGoal = length(goal - officer.position);
+        if (distGoal < 3.2f && player_.activeVehicleIndex < 0) {
+            officer.animState = OfficerAnimState::Arrest;
+            moveSpeed = 0.0f;
+        } else {
+            officer.animState = (officer.hasLineOfSight && static_cast<int>(officer.stateTimerSec) % 9 == 0) ? OfficerAnimState::Radio : OfficerAnimState::Run;
+            moveSpeed = 4.4f;
+        }
+    } else if (officer.state == PoliceAIState::Search || officer.state == PoliceAIState::Investigate) {
+        const float ang = officer.stateTimerSec * 0.5f + officer.unitId;
+        goal = police_.lastKnownPlayerPos + Vec3{std::cos(ang) * 10.0f, 0.0f, std::sin(ang) * 10.0f};
+        officer.animState = OfficerAnimState::Investigate;
+        moveSpeed = 2.0f;
+        if (police_.wantedStars == 0) {
+            officer.state = PoliceAIState::ReturnToPatrol;
+            officer.stateTimerSec = 0.0f;
+        }
+    } else {
+        if (length(officer.targetPos - officer.position) < 2.0f || officer.stateTimerSec > 12.0f) {
+            const float sign = (officer.targetPos.z > officer.homePos.z) ? -1.0f : 1.0f;
+            officer.targetPos = officer.homePos + Vec3{0.0f, 0.0f, sign * 18.0f};
+            officer.stateTimerSec = 0.0f;
+        }
+        goal = officer.targetPos;
+        const float cycleMod = std::fmod(officer.stateTimerSec, 9.0f);
+        if (cycleMod > 7.5f) {
+            officer.animState = OfficerAnimState::Investigate;
+            moveSpeed = 0.0f;
+        } else {
+            officer.animState = OfficerAnimState::Walk;
+            moveSpeed = 1.65f;
+        }
+    }
+
+    if (moveSpeed > 0.0f) {
+        Vec3 toGoal = goal - officer.position;
+        const float d = length(toGoal);
+        if (d > 0.25f) {
+            Vec3 dir{toGoal.x / d, 0.0f, toGoal.z / d};
+            Vec3 cand = officer.position + dir * (moveSpeed * dt);
+            if (overlapsBuilding(staticMeshes_, cand, 0.4f, 0.4f)) {
+                const Vec3 leftDir{-dir.z, 0.0f, dir.x};
+                const Vec3 rightDir{dir.z, 0.0f, -dir.x};
+                if (!overlapsBuilding(staticMeshes_, officer.position + leftDir * (moveSpeed * dt), 0.4f, 0.4f)) {
+                    dir = leftDir;
+                } else {
+                    dir = rightDir;
+                }
+                cand = officer.position + dir * (moveSpeed * dt);
+            }
+            if (!overlapsBuilding(staticMeshes_, cand, 0.4f, 0.4f)) {
+                officer.position = cand;
+            }
+            officer.yawRad = std::atan2(dir.x, dir.z);
+        }
+    }
+
+    const Vec3 actualStep = officer.position - prevPos;
+    const float stepLen = length(actualStep);
+    officer.walkCycle += stepLen * 2.8f;
+    const float targetBlend = clampf(stepLen / std::max(dt * 3.8f, 0.001f), 0.0f, 1.0f);
+    officer.moveBlend += (targetBlend - officer.moveBlend) * clampf(dt * 10.0f, 0.0f, 1.0f);
+}
+
 void DriveVerseGame::stepPolice(float dt) {
-    if (police_.wantedStars <= 0 || police_.patrolVehicleIndex < 0) return;
-    VehicleInstance& patrol = vehicles_[static_cast<size_t>(police_.patrolVehicleIndex)];
-    Vec3 toPlayer = player_.position - patrol.position;
-    float dist = length(toPlayer);
-    patrol.yawRad = std::atan2(toPlayer.x, toPlayer.z);
-    patrol.aiTargetSpeedKmh = 180.0f;
-    if (dist < 6.0f && player_.activeVehicleIndex >= 0 &&
-        vehicles_[static_cast<size_t>(player_.activeVehicleIndex)].speedKmh < 12.0f) {
-        police_.chaseTimerSec += dt;
-        if (police_.chaseTimerSec > 2.5f) {
-            police_.playerArrested = true;
-            police_.wantedStars = 0;
-            economy_.cashInr = std::max(0.0, economy_.cashInr - 5000.0);
+    police_.simulationClockSec += dt;
+    const bool isNight = (timeOfDayHours_ < 6.0f || timeOfDayHours_ >= 19.0f);
+
+    float playerSpeedKmh = length(player_.velocity) * 3.6f;
+    if (player_.activeVehicleIndex >= 0 && static_cast<size_t>(player_.activeVehicleIndex) < vehicles_.size()) {
+        playerSpeedKmh = std::abs(vehicles_[static_cast<size_t>(player_.activeVehicleIndex)].speedKmh);
+    }
+
+    bool anySeesPlayer = false;
+    for (auto& u : police_.vehicleUnits) {
+        if (!u.active || u.vehicleIndex < 0 || static_cast<size_t>(u.vehicleIndex) >= vehicles_.size()) continue;
+        const VehicleInstance& v = vehicles_[static_cast<size_t>(u.vehicleIndex)];
+        if (v.isPlayerControlled || v.isWrecked) continue;
+        u.hasLineOfSight = hasPoliceLineOfSight(v.position + Vec3{0.0f, 1.4f, 0.0f}, player_.position + Vec3{0.0f, 1.2f, 0.0f});
+        if (u.hasLineOfSight) {
+            anySeesPlayer = true;
+            if (playerSpeedKmh > police_.config.speedingThresholdKmh) {
+                reportCrime(CrimeType::Speeding, player_.position, clampf(playerSpeedKmh / 140.0f, 0.8f, 2.0f));
+            }
+        }
+    }
+    for (auto& o : police_.officers) {
+        if (!o.active || o.inVehicle) continue;
+        if (o.hasLineOfSight) anySeesPlayer = true;
+    }
+
+    if (police_.wantedStars > 0) {
+        if (anySeesPlayer) {
+            police_.timeSinceLastSeenSec = 0.0f;
+            police_.wantedDecayAccumSec = 0.0f;
+            police_.lastKnownPlayerPos = player_.position;
+            police_.lastKnownPlayerVel = player_.velocity;
+            for (auto& u : police_.vehicleUnits) {
+                if (!u.active) continue;
+                if (police_.wantedStars > u.unitId) {
+                    u.state = PoliceAIState::Pursuit;
+                    u.lastKnownPlayerPos = player_.position;
+                }
+            }
+        } else {
+            police_.timeSinceLastSeenSec += dt;
+            if (police_.timeSinceLastSeenSec > 5.0f) {
+                bool switched = false;
+                for (auto& u : police_.vehicleUnits) {
+                    if (u.state == PoliceAIState::Pursuit) {
+                        u.state = PoliceAIState::Search;
+                        u.stateTimerSec = 0.0f;
+                        switched = true;
+                    }
+                }
+                if (switched) {
+                    broadcastPoliceRadio(2, "10-20", "Lost visual on suspect - searching area", -1);
+                }
+            }
+            if (police_.timeSinceLastSeenSec > police_.config.wantedDecayDelaySec) {
+                police_.wantedDecayAccumSec += dt;
+                if (police_.wantedDecayAccumSec >= police_.config.wantedDecayStepSec) {
+                    police_.wantedDecayAccumSec = 0.0f;
+                    police_.wantedStars = std::max(0, police_.wantedStars - 1);
+                    police_.crimeHeat = std::max(0.0f, police_.crimeHeat - 45.0f);
+                    if (police_.wantedStars == 0) {
+                        police_.crimeHeat = 0.0f;
+                        for (auto& u : police_.vehicleUnits) {
+                            u.state = PoliceAIState::ReturnToPatrol;
+                            u.stateTimerSec = 0.0f;
+                            if (u.vehicleIndex >= 0 && static_cast<size_t>(u.vehicleIndex) < vehicles_.size()) {
+                                vehicles_[static_cast<size_t>(u.vehicleIndex)].sirenActive = false;
+                            }
+                        }
+                        for (auto& o : police_.officers) {
+                            o.state = PoliceAIState::ReturnToPatrol;
+                            o.stateTimerSec = 0.0f;
+                        }
+                        broadcastPoliceRadio(3, "10-4", "All clear - resume normal patrol", -1);
+                    }
+                }
+            }
+        }
+    }
+
+    for (auto& u : police_.vehicleUnits) {
+        stepPoliceVehicle(u, dt, isNight);
+    }
+    for (auto& o : police_.officers) {
+        stepPoliceOfficer(o, dt, isNight);
+    }
+
+    if (police_.wantedStars > 0) {
+        bool cornered = false;
+        for (const auto& u : police_.vehicleUnits) {
+            if (!u.active || u.vehicleIndex < 0 || static_cast<size_t>(u.vehicleIndex) >= vehicles_.size()) continue;
+            const VehicleInstance& v = vehicles_[static_cast<size_t>(u.vehicleIndex)];
+            if (!v.isWrecked && length(player_.position - v.position) < 7.5f) {
+                cornered = true;
+                break;
+            }
+        }
+        if (!cornered) {
+            for (const auto& o : police_.officers) {
+                if (o.active && !o.inVehicle && o.knockdownTimer <= 0.0f && length(player_.position - o.position) < 3.5f) {
+                    cornered = true;
+                    break;
+                }
+            }
+        }
+        if (cornered && playerSpeedKmh < 12.0f) {
+            police_.chaseTimerSec += dt;
+            if (police_.chaseTimerSec >= 2.5f) {
+                police_.playerArrested = true;
+                police_.arrestCount += 1;
+                police_.wantedStars = 0;
+                police_.crimeHeat = 0.0f;
+                police_.chaseTimerSec = 0.0f;
+                economy_.cashInr = std::max(0.0, economy_.cashInr - 5000.0);
+                for (auto& u : police_.vehicleUnits) {
+                    u.state = PoliceAIState::ReturnToPatrol;
+                    u.stateTimerSec = 0.0f;
+                    if (u.vehicleIndex >= 0 && static_cast<size_t>(u.vehicleIndex) < vehicles_.size()) {
+                        vehicles_[static_cast<size_t>(u.vehicleIndex)].sirenActive = false;
+                    }
+                }
+                for (auto& o : police_.officers) {
+                    o.state = PoliceAIState::ReturnToPatrol;
+                    o.stateTimerSec = 0.0f;
+                }
+                broadcastPoliceRadio(4, "10-15", "Suspect in custody", -1);
+            }
+        } else {
+            police_.chaseTimerSec = 0.0f;
         }
     } else {
         police_.chaseTimerSec = 0.0f;
     }
+
+    float nearestSirenDist = 10000.0f;
+    bool anySirenActive = false;
+    for (const auto& v : vehicles_) {
+        if (v.sirenActive && !v.isWrecked) {
+            anySirenActive = true;
+            nearestSirenDist = std::min(nearestSirenDist, length(player_.position - v.position));
+        }
+    }
+    police_.sirenAudioIntensity = anySirenActive ? clampf(1.0f - (nearestSirenDist / 95.0f), 0.0f, 1.0f) : 0.0f;
+    police_.sirenAudioWail = (police_.wantedStars >= 3 || police_.timeSinceLastSeenSec > 4.0f);
 }
+
+std::string DriveVerseGame::serializePoliceState() const {
+    char buf[192];
+    std::snprintf(buf, sizeof(buf), "DV_POLICE_V1|%d|%.2f|%d|%.2f|%.2f|%d",
+                  police_.wantedStars,
+                  police_.crimeHeat,
+                  police_.arrestCount,
+                  police_.lastKnownPlayerPos.x,
+                  police_.lastKnownPlayerPos.z,
+                  police_.playerArrested ? 1 : 0);
+    return std::string(buf);
+}
+
+bool DriveVerseGame::deserializePoliceState(const std::string& data) {
+    int stars = 0;
+    float heat = 0.0f;
+    int arrests = 0;
+    float lastX = 0.0f;
+    float lastZ = 0.0f;
+    int arrested = 0;
+    if (std::sscanf(data.c_str(), "DV_POLICE_V1|%d|%f|%d|%f|%f|%d",
+                    &stars, &heat, &arrests, &lastX, &lastZ, &arrested) != 6) {
+        return false;
+    }
+    police_.wantedStars = static_cast<int>(clampf(static_cast<float>(stars), 0.0f, 5.0f));
+    police_.crimeHeat = clampf(heat, 0.0f, 260.0f);
+    police_.arrestCount = std::max(0, arrests);
+    police_.lastKnownPlayerPos = {lastX, 0.0f, lastZ};
+    police_.playerArrested = (arrested != 0);
+    police_.timeSinceLastSeenSec = 0.0f;
+    police_.wantedDecayAccumSec = 0.0f;
+
+    for (auto& u : police_.vehicleUnits) {
+        u.state = (police_.wantedStars > u.unitId) ? PoliceAIState::Pursuit : PoliceAIState::Patrol;
+        u.lastKnownPlayerPos = police_.lastKnownPlayerPos;
+        if (u.vehicleIndex >= 0 && static_cast<size_t>(u.vehicleIndex) < vehicles_.size()) {
+            vehicles_[static_cast<size_t>(u.vehicleIndex)].sirenActive = (police_.wantedStars > u.unitId);
+        }
+    }
+    for (auto& o : police_.officers) {
+        o.state = (police_.wantedStars > 0) ? PoliceAIState::Investigate : PoliceAIState::Patrol;
+        o.targetPos = police_.lastKnownPlayerPos;
+    }
+    return true;
+}
+
 
 void DriveVerseGame::stepPetrolStationAndMorningTanker(float dt) {
     // Morning Petrol Tanker Auto-Refill at 06:00 AM daily
@@ -2044,6 +2738,93 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                 MaterialType4K::ChromeMetal4K, 0.0f
             }, true);
         }
+
+        // Visual Car Dents
+        if (v.dentFront > 0.08f) {
+            pushVehicleBox({
+                toWorld({0.0f, spec.dimensions.y * 0.42f, spec.dimensions.z * 0.49f}),
+                {spec.dimensions.x * (0.45f + 0.35f * v.dentFront), 0.16f + 0.18f * v.dentFront, 0.14f + 0.16f * v.dentFront},
+                v.yawRad, {0.14f, 0.14f, 0.16f}, 0.82f, 0.35f, 0.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+        }
+        if (v.dentRear > 0.08f) {
+            pushVehicleBox({
+                toWorld({0.0f, spec.dimensions.y * 0.42f, -spec.dimensions.z * 0.49f}),
+                {spec.dimensions.x * (0.45f + 0.35f * v.dentRear), 0.16f + 0.18f * v.dentRear, 0.14f + 0.16f * v.dentRear},
+                v.yawRad, {0.14f, 0.14f, 0.16f}, 0.82f, 0.35f, 0.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+        }
+        if (v.dentLeft > 0.08f) {
+            pushVehicleBox({
+                toWorld({-spec.dimensions.x * 0.49f, spec.dimensions.y * 0.42f, 0.0f}),
+                {0.14f + 0.16f * v.dentLeft, 0.18f + 0.20f * v.dentLeft, spec.dimensions.z * (0.28f + 0.32f * v.dentLeft)},
+                v.yawRad, {0.14f, 0.14f, 0.16f}, 0.82f, 0.35f, 0.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+        }
+        if (v.dentRight > 0.08f) {
+            pushVehicleBox({
+                toWorld({spec.dimensions.x * 0.49f, spec.dimensions.y * 0.42f, 0.0f}),
+                {0.14f + 0.16f * v.dentRight, 0.18f + 0.20f * v.dentRight, spec.dimensions.z * (0.28f + 0.32f * v.dentRight)},
+                v.yawRad, {0.14f, 0.14f, 0.16f}, 0.82f, 0.35f, 0.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+        }
+
+        // Visual Windshield Cracks
+        if (v.windshieldCrack > 0.10f) {
+            const float cw = spec.dimensions.x * (0.30f + 0.38f * v.windshieldCrack);
+            pushVehicleBox({
+                toWorld({-0.12f, spec.dimensions.y * 0.78f, spec.dimensions.z * 0.22f}),
+                {cw, 0.04f, 0.04f},
+                v.yawRad + 0.35f, {0.88f, 0.94f, 1.0f}, 0.05f, 0.2f, 0.0f, 0.0f,
+                MaterialType4K::GlassSkyscraper4K, 0.0f
+            }, true);
+            pushVehicleBox({
+                toWorld({0.14f, spec.dimensions.y * 0.74f, spec.dimensions.z * 0.23f}),
+                {cw * 0.85f, 0.035f, 0.04f},
+                v.yawRad - 0.42f, {0.88f, 0.94f, 1.0f}, 0.05f, 0.2f, 0.0f, 0.0f,
+                MaterialType4K::GlassSkyscraper4K, 0.0f
+            }, true);
+        }
+
+        // Police Flashing Red/Blue Emergency Lightbar & Surface Glow
+        if (spec.isPolice) {
+            const float barY = spec.dimensions.y * 1.02f;
+            pushVehicleBox({
+                toWorld({0.0f, barY, -0.05f}),
+                {spec.dimensions.x * 0.56f, 0.08f, 0.22f},
+                v.yawRad, {0.10f, 0.11f, 0.13f}, 0.45f, 0.65f, 0.0f, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+            const float pulse = std::sin(v.sirenPhase);
+            const float redEmit = v.sirenActive ? ((pulse >= 0.0f) ? 14.0f : 1.2f) : 0.4f;
+            const float blueEmit = v.sirenActive ? ((pulse < 0.0f) ? 14.0f : 1.2f) : 0.4f;
+            pushVehicleBox({
+                toWorld({-spec.dimensions.x * 0.19f, barY + 0.05f, -0.05f}),
+                {spec.dimensions.x * 0.22f, 0.10f, 0.18f},
+                v.yawRad, {1.0f, 0.08f, 0.08f}, 0.1f, 0.0f, redEmit, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+            pushVehicleBox({
+                toWorld({spec.dimensions.x * 0.19f, barY + 0.05f, -0.05f}),
+                {spec.dimensions.x * 0.22f, 0.10f, 0.18f},
+                v.yawRad, {0.08f, 0.35f, 1.0f}, 0.1f, 0.0f, blueEmit, 0.0f,
+                MaterialType4K::ChromeMetal4K, 0.0f
+            }, true);
+            if (v.sirenActive) {
+                const bool redSide = (pulse >= 0.0f);
+                pushVehicleBox({
+                    toWorld({redSide ? -1.1f : 1.1f, 0.04f, 0.0f}),
+                    {2.4f, 0.02f, 3.6f},
+                    v.yawRad, redSide ? Vec3{1.0f, 0.10f, 0.10f} : Vec3{0.10f, 0.35f, 1.0f},
+                    0.8f, 0.0f, 3.2f, 0.0f,
+                    MaterialType4K::ChromeMetal4K, 0.0f
+                }, true);
+            }
+}
     }
 
     // 3. 24 Walking NPCs
@@ -2054,6 +2835,61 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         box.assetFile = "football_player.glb";
         box.assetModelInstance = true;
         outBoxes.push_back(std::move(box));
+    }
+
+    // 3b. Active Police Officers (on-foot patrol, pursuit, radio/arrest poses, night flashlight)
+    for (const auto& o : police_.officers) {
+        if (!o.active || o.inVehicle) continue;
+        const float fwdX = std::sin(o.yawRad);
+        const float fwdZ = std::cos(o.yawRad);
+        const float rgtX = std::cos(o.yawRad);
+        const float rgtZ = -std::sin(o.yawRad);
+        auto officerPos = [&](float rx, float ry, float rz) -> Vec3 {
+            return {o.position.x + rgtX * rx + fwdX * rz, o.position.y + ry, o.position.z + rgtZ * rx + fwdZ * rz};
+        };
+
+        const float swing = std::sin(o.walkCycle) * o.moveBlend;
+        // Navy uniform torso
+        outBoxes.push_back({officerPos(0.0f, 1.15f, 0.0f), {0.48f, 0.62f, 0.28f},
+                            o.yawRad, {0.07f, 0.14f, 0.30f}, 0.72f, 0.05f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        // Gold badge chest plate
+        outBoxes.push_back({officerPos(0.11f, 1.24f, 0.15f), {0.08f, 0.09f, 0.03f},
+                            o.yawRad, {0.95f, 0.78f, 0.22f}, 0.22f, 0.90f, 0.0f, 0.0f,
+                            MaterialType4K::ChromeMetal4K, 0.0f});
+        // Head & police cap
+        outBoxes.push_back({officerPos(0.0f, 1.62f, 0.0f), {0.26f, 0.26f, 0.26f},
+                            o.yawRad, {0.82f, 0.66f, 0.52f}, 0.68f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        outBoxes.push_back({officerPos(0.0f, 1.79f, 0.03f), {0.30f, 0.10f, 0.34f},
+                            o.yawRad, {0.05f, 0.10f, 0.24f}, 0.55f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        // Animated legs
+        outBoxes.push_back({officerPos(-0.12f, 0.44f, swing * 0.24f), {0.16f, 0.78f, 0.18f},
+                            o.yawRad, {0.05f, 0.08f, 0.18f}, 0.80f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        outBoxes.push_back({officerPos(0.12f, 0.44f, -swing * 0.24f), {0.16f, 0.78f, 0.18f},
+                            o.yawRad, {0.05f, 0.08f, 0.18f}, 0.80f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        // Animated arms (radio/arrest poses override swing)
+        const float leftArmZ = (o.animState == OfficerAnimState::Radio) ? 0.18f : ((o.animState == OfficerAnimState::Arrest) ? 0.32f : (-swing * 0.22f));
+        const float rightArmZ = (o.animState == OfficerAnimState::Arrest || o.flashlightOn) ? 0.32f : (swing * 0.22f);
+        const float armY = (o.animState == OfficerAnimState::Radio || o.animState == OfficerAnimState::Arrest) ? 1.24f : 1.12f;
+        outBoxes.push_back({officerPos(-0.32f, armY, leftArmZ), {0.13f, 0.52f, 0.14f},
+                            o.yawRad, {0.07f, 0.14f, 0.30f}, 0.72f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        outBoxes.push_back({officerPos(0.32f, armY, rightArmZ), {0.13f, 0.52f, 0.14f},
+                            o.yawRad, {0.07f, 0.14f, 0.30f}, 0.72f, 0.0f, 0.0f, 0.0f,
+                            MaterialType4K::SkinFabric4K, 0.0f});
+        // Night flashlight lens + forward light cone beam
+        if (o.flashlightOn) {
+            outBoxes.push_back({officerPos(0.32f, 1.22f, 0.58f), {0.08f, 0.08f, 0.10f},
+                                o.yawRad, {1.0f, 0.96f, 0.84f}, 0.1f, 0.0f, 10.0f, 0.0f,
+                                MaterialType4K::ChromeMetal4K, 0.0f});
+            outBoxes.push_back({officerPos(0.32f, 1.18f, 2.2f), {0.65f, 0.45f, 3.0f},
+                                o.yawRad, {1.0f, 0.96f, 0.82f}, 0.9f, 0.0f, 1.8f, 0.0f,
+                                MaterialType4K::GlassSkyscraper4K, 0.0f});
+        }
     }
 
     // 4. 5v5 Football players + Referee + Ball
