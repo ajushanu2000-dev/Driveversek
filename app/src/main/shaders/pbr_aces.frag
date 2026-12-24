@@ -103,8 +103,8 @@ void main() {
     vec3 H = safeNormalize(sunDir + V, N);
 
     // Apply Mobile 4K FSR/CAS Super-Resolution sharpening to hero 3D cars & Lucia
-    vec3 texRgb = (matType == 2 || matType == 9)
-        ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : 0.55)
+    vec3 texRgb = (matType == 1 || matType == 2 || matType == 4 || matType == 5 || matType == 9)
+        ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : 0.48))
         : texture(baseColorSampler, fragTexCoord, -0.35).rgb;
     vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
