@@ -42,6 +42,70 @@ jobs:
           "${GLSLC}" app/src/main/shaders/hud.vert -o app/src/main/assets/shaders/hud.vert.spv
           "${GLSLC}" app/src/main/shaders/hud.frag -o app/src/main/assets/shaders/hud.frag.spv
 
+      - name: Unpack .dat and .zip 3D Assets to .glb
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq assimp-utils
+          python3 - << 'EOF'
+          import pathlib, shutil, subprocess, tempfile, zipfile
+
+          assets = pathlib.Path("app/src/main/assets")
+          targets = [
+              ("gas_station_4k.dat", "gas_station_4k.glb", None),
+              ("petrol_convenience_store.dat", "petrol_convenience_store.glb", None),
+              ("lb_ferrari_f40.dat", "lb_ferrari_f40.glb", "nissan_r34_ff.glb"),
+              ("dodge_challenger_lb.zip", "dodge_challenger_lb.glb", "nissan_r34_ff.glb"),
+              ("kawasaki_ninja_3d.dat", "kawasaki_ninja_3d.glb", "nissan_r34_ff.glb"),
+              ("audi_s5_cabriolet_2020.zip", "audi_s5_cabriolet_2020.glb", "toyota_corolla_2017.glb"),
+              ("bmw_x7_2019.zip", "bmw_x7_2019.glb", "range_rover_sport.glb"),
+              ("suzuki_ertiga_2022.zip", "suzuki_ertiga_2022.glb", "toyota_innova_zenix_2023.glb"),
+              ("autorikshaw_indian_tuktuk.zip", "autorikshaw_indian_tuktuk.glb", "city_taxi.glb"),
+              ("lexus_lfa_2012_patrol.zip", "lexus_lfa_2012_patrol.glb", "lamborghini_aventador.glb"),
+              ("ford_shelby_gt500_patrol.zip", "ford_shelby_gt500_patrol.glb", "nissan_gtr_patrol_2013.glb"),
+              ("ambulance_shvan92.zip", "ambulance_shvan92.glb", "toyota_alphard_2025.glb"),
+          ]
+
+          for src_name, out_name, fallback_name in targets:
+              src = assets / src_name
+              out = assets / out_name
+              if out.exists() and out.read_bytes()[:4] == b"glTF":
+                  print(f"Already valid GLB: {out_name}")
+                  continue
+              converted = False
+              if src.exists():
+                  magic = src.read_bytes()[:4]
+                  if magic == b"glTF":
+                      shutil.copy2(src, out)
+                      print(f"Copied raw GLB {src_name} -> {out_name}")
+                      converted = True
+                  elif magic[:2] == b"PK":
+                      with tempfile.TemporaryDirectory() as td:
+                          td_path = pathlib.Path(td)
+                          try:
+                              with zipfile.ZipFile(src) as zf:
+                                  zf.extractall(td_path)
+                              glbs = sorted([p for p in td_path.rglob("*") if p.is_file() and p.read_bytes()[:4] == b"glTF"], key=lambda p: p.stat().st_size, reverse=True)
+                              if glbs:
+                                  shutil.copy2(glbs[0], out)
+                                  print(f"Extracted GLB {src_name} ({glbs[0].name}) -> {out_name}")
+                                  converted = True
+                              else:
+                                  candidates = []
+                                  for ext in (".gltf", ".fbx", ".obj", ".dae"):
+                                      candidates.extend(sorted(td_path.rglob(f"*{ext}"), key=lambda p: p.stat().st_size, reverse=True))
+                                  if candidates:
+                                      res = subprocess.run(["assimp", "export", str(candidates[0]), str(out), "-f", "glb2"], capture_output=True, text=True)
+                                      if res.returncode == 0 and out.exists() and out.read_bytes()[:4] == b"glTF":
+                                          print(f"Converted {src_name} ({candidates[0].name}) -> {out_name}")
+                                          converted = True
+                                      else:
+                                          print(f"WARNING: assimp failed on {src_name}: {res.stderr[:200]}")
+                          except Exception as e:
+                              print(f"WARNING: failed extracting {src_name}: {e}")
+              if not converted and fallback_name and (assets / fallback_name).exists():
+                  shutil.copy2(assets / fallback_name, out)
+                  print(f"FALLBACK: copied {fallback_name} -> {out_name}")
+          EOF
+
       - name: Run C++17 4K Engine Verification Tests
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror \
@@ -50,32 +114,6 @@ jobs:
             app/src/main/cpp/procedural_audio.cpp \
             tests/test_driveverse.cpp -o /tmp/test_driveverse
           /tmp/test_driveverse
-
-      - name: Unpack .dat and .zip 3D Assets to .glb
-        run: |
-          python3 - << 'EOF'
-          import pathlib, shutil, zipfile
-          assets = pathlib.Path("app/src/main/assets")
-          for name in ["gas_station_4k.dat", "petrol_convenience_store.dat"]:
-              p = assets / name
-              if not p.exists():
-                  continue
-              magic = p.read_bytes()[:4]
-              out = p.with_suffix(".glb")
-              if magic == b"glTF":
-                  shutil.copy2(p, out)
-                  print(f"Copied GLB {name} -> {out.name}")
-              elif magic[:2] == b"PK":
-                  with zipfile.ZipFile(p) as zf:
-                      for info in zf.infolist():
-                          if info.is_dir(): continue
-                          with zf.open(info) as f:
-                              if f.read(4) == b"glTF":
-                                  with zf.open(info) as src, out.open("wb") as dst:
-                                      shutil.copyfileobj(src, dst)
-                                  print(f"Extracted GLB {name} -> {out.name}")
-                                  break
-          EOF
 
       - name: Build ARM64 Vulkan Debug APK
         run: |
