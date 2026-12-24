@@ -1,6 +1,6 @@
-# *.glb filter=lfs diff=lfs merge=lfs -text
+*.glb filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.fbx filter=lfs diff=lfs merge=lfs -text
 lucia.glb -filter -diff -merge
 building_pack_*.glb -filter -diff -merge
-forest_waterfall_house.glb -filter -diff -merge
+forest_waterfall_house*.glb -filter -diff -merge
