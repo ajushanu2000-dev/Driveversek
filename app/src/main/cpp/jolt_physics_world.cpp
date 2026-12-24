@@ -366,7 +366,10 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             v.velocity.z = vel.GetZ();
             v.speedKmh = std::hypot(vel.GetX(), vel.GetZ()) * 3.6f;
             if (impulse > 4.5f) {
-                v.health = std::max(10.0f, v.health - impulse * 1.4f);
+               v.health = std::max(10.0f, v.health - impulse * (1.2f + 0.08f * impulse));
+if (static_cast<int>(i) == activeIdx) {
+    game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f);
+}
             }
             if (static_cast<int>(i) == activeIdx) {
                 game.playerMutable().position.x = v.position.x;
