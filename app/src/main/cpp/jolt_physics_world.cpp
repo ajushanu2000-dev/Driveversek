@@ -86,7 +86,7 @@ struct JoltPhysicsWorld::Impl {
     std::vector<JPH::BodyID> staticBodies;
     std::vector<JPH::BodyID> vehicleBodies;
     std::vector<float> vehicleHalfHeights;
-    JPH::BodyID playerBody;
+    JPH::BodyID playerBody; std::vector<float> suspOffset; std::vector<float> suspVel; std::vector<float> prevSpeedKmh;
     std::unique_ptr<JPH::CharacterVirtual> playerCharacter;
     std::vector<JPH::BodyID> npcBodies;
     static constexpr float kHumanCapsuleHalfHeight = 0.55f;
@@ -158,7 +158,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     const auto& catalog = game.vehicleCatalog();
     const auto& vehicles = game.vehicles();
     impl_->vehicleBodies.reserve(vehicles.size());
-    impl_->vehicleHalfHeights.reserve(vehicles.size());
+    impl_->vehicleHalfHeights.reserve(vehicles.size()); impl_->suspOffset.assign(vehicles.size(), 0.0f); impl_->suspVel.assign(vehicles.size(), 0.0f); impl_->prevSpeedKmh.assign(vehicles.size(), 0.0f);
     for (const VehicleInstance& v : vehicles) {
         Vec3 dims{1.9f, 1.5f, 4.4f};
         if (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catalog.size()) {
@@ -346,7 +346,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             impl_->playerCharacter->SetPosition(
                 JPH::RVec3(p.position.x, 200.0f, p.position.z));
         }
-    
+    }
 
     for (size_t i = 0; i < count; ++i) {
         const JPH::BodyID id = impl_->vehicleBodies[i];
@@ -368,14 +368,14 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             if (impulse > 4.5f) {
                v.health = std::max(10.0f, v.health - impulse * (1.2f + 0.08f * impulse));
 if (static_cast<int>(i) == activeIdx) {
-    game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f);
+    game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f); if (i < impl_->suspVel.size()) impl_->suspVel[i] -= std::min(impulse * 0.04f, 0.18f);
 }
             }
             if (static_cast<int>(i) == activeIdx) {
                 game.playerMutable().position.x = v.position.x;
                 game.playerMutable().position.z = v.position.z;
             }
-        }
+        } if (static_cast<int>(i) == activeIdx && i < impl_->suspOffset.size()) { const float jerk = (v.speedKmh - impl_->prevSpeedKmh[i]) / std::max(clampedDt, 0.001f); const float roadBump = std::sin(v.position.x * 0.45f + v.position.z * 0.45f) * std::min(std::fabs(v.speedKmh) * 0.004f, 0.09f); const float accelImpulse = std::clamp(-jerk * 0.0012f, -0.10f, 0.10f); impl_->suspVel[i] += (accelImpulse + roadBump - 48.0f * impl_->suspOffset[i] - 9.5f * impl_->suspVel[i]) * clampedDt; impl_->suspOffset[i] = std::clamp(impl_->suspOffset[i] + impl_->suspVel[i] * clampedDt, -0.14f, 0.16f); const float baseGroundY = (i < impl_->vehicleHalfHeights.size()) ? impl_->vehicleHalfHeights[i] : 0.0f; v.position.y = baseGroundY + impl_->suspOffset[i]; impl_->prevSpeedKmh[i] = v.speedKmh; }
     }
 
     if (activeIdx < 0 && !impl_->playerBody.IsInvalid()) {
