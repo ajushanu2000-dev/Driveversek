@@ -430,9 +430,7 @@ int main() {
 
         crashGame.applyPlayerDamage(150.0f);
         assert(crashGame.player().isDead == true);
-        for (int i = 0; i < 40; ++i) {
-            crashGame.update(0.1f, idleInput);
-        }
+        for (int step = 0; step < 70; ++step) crashGame.update(0.05f, idleInput);
         assert(!crashGame.player().isDead && crashGame.player().health == crashGame.player().maxHealth);
     }
 
@@ -476,9 +474,7 @@ int main() {
 
         // Pursuit, LOS loss, wanted decay, siren off, and long-duration stability
         policeGame.playerMutable().position = {420.0f, 0.0f, 0.0f};
-        for (int i = 0; i < 750; ++i) {
-            policeGame.update(0.1f, idleInput);
-        }
+        for (int step = 0; step < 1500; ++step) policeGame.update(0.05f, idleInput);
         assert(policeGame.police().wantedStars == 0);
         assert(policeGame.police().sirenAudioIntensity <= 0.001f);
         for (const PoliceVehicleUnit& unit : policeGame.police().vehicleUnits) {
