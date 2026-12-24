@@ -695,6 +695,8 @@ void android_main(struct android_app* app) {
             } else {
                 state.audio.setEngineRpm(0.0f);
             }
+            state.audio.setPoliceSiren(state.game.police().sirenAudioIntensity,
+                                       state.game.police().sirenAudioWail);
             // Reset one-shot touch triggers after frame step
             state.input.interactEnterExit = false;
             state.input.triggerHandIKDoor = false;
