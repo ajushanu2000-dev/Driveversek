@@ -132,6 +132,15 @@ void main() {
             albedo = mix(albedo, vec3(0.14, 0.24, 0.36), ice * 0.55);
             roughness = mix(0.24, 0.05, ice);
             metallic = mix(0.18, 0.52, ice);
+vec2 rCell = floor(fragWorldPos.xz * 1.45);
+vec2 rLocal = fract(fragWorldPos.xz * 1.45) - 0.5;
+float rSeed = hash31(vec3(rCell, 7.0));
+float rPhase = fract(tTime * (0.85 + rSeed * 0.55) + rSeed);
+float rDist = length(rLocal);
+float rRing = smoothstep(0.055, 0.0, abs(rDist - rPhase * 0.46)) * (1.0 - rPhase);
+N = safeNormalize(N + vec3(rLocal.x, 0.0, rLocal.y) * (rRing * 0.55), N);
+albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
+
         } else {
             vec2 slab = abs(fract(fragWorldPos.xz * 0.35) - 0.5);
             float joint = smoothstep(0.46, 0.50, max(slab.x, slab.y));
@@ -207,10 +216,27 @@ void main() {
         roughness = clamp(max(roughness, 0.48), 0.48, 0.78);
         metallic = min(metallic, 0.04);
     } else if (matType == 10) {
-        float ripple = sin(fragWorldPos.x * 1.4 + tTime * 1.5) * cos(fragWorldPos.z * 1.4 - tTime) * 0.5 + 0.5;
-        albedo *= mix(0.82, 1.18, ripple);
-        roughness = 0.08;
-        metallic = 0.52;
+      // Nereus-inspired 4-wave Gerstner Ocean with animated wave normals & seafoam
+vec2 p = fragWorldPos.xz;
+float w1 = sin(dot(p, vec2(0.18, 0.11)) + tTime * 1.9);
+float w2 = sin(dot(p, vec2(-0.14, 0.22)) + tTime * 2.4);
+float w3 = sin(dot(p, vec2(0.31, -0.25)) + tTime * 3.1);
+float w4 = sin(dot(p, vec2(-0.42, -0.34)) + tTime * 3.8);
+float dHx = 0.18 * cos(dot(p, vec2(0.18, 0.11)) + tTime * 1.9) * 0.14
+          - 0.14 * cos(dot(p, vec2(-0.14, 0.22)) + tTime * 2.4) * 0.10
+          + 0.31 * cos(dot(p, vec2(0.31, -0.25)) + tTime * 3.1) * 0.06;
+float dHz = 0.11 * cos(dot(p, vec2(0.18, 0.11)) + tTime * 1.9) * 0.14
+          + 0.22 * cos(dot(p, vec2(-0.14, 0.22)) + tTime * 2.4) * 0.10
+          - 0.25 * cos(dot(p, vec2(0.31, -0.25)) + tTime * 3.1) * 0.06;
+N = safeNormalize(vec3(-dHx, 1.0, -dHz), vec3(0.0, 1.0, 0.0));
+float crest = clamp((w1 + w2 * 0.7 + w3 * 0.4 + w4 * 0.25) * 0.28 + 0.5, 0.0, 1.0);
+float foam = smoothstep(0.74, 0.94, crest);
+vec3 deepWater = vec3(0.015, 0.085, 0.18);
+vec3 shallowWater = vec3(0.04, 0.28, 0.38);
+albedo = mix(deepWater, shallowWater, crest);
+albedo = mix(albedo, vec3(0.88, 0.94, 0.98), foam * 0.75);
+roughness = mix(0.05, 0.38, foam);
+metallic = mix(0.62, 0.08, foam);
     } else if (matType == 11) {
         albedo *= mix(0.88, 1.08, hash31(floor(fragWorldPos * 10.0)));
         roughness = clamp(max(roughness, 0.80), 0.80, 1.0);
@@ -256,6 +282,11 @@ void main() {
 
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(vec3(0.045, 0.055, 0.08), vec3(0.24, 0.34, 0.50), hemi) * albedo * (matType == 9 ? 0.78 : 0.94);
+// Light-Field GI Probe Bounce (sky, warm avenue bounce & NY Blvd neon indirect irradiance)
+float nyBlvdZone = smoothstep(45.0, 12.0, abs(fragWorldPos.x)) * smoothstep(-150.0, -210.0, fragWorldPos.z);
+vec3 neonBounce = mix(vec3(0.06, 0.45, 0.55), vec3(0.55, 0.10, 0.40), 0.5 + 0.5 * sin(fragWorldPos.z * 0.08));
+vec3 giBounce = (vec3(0.24, 0.16, 0.10) * lampPool * 0.45 + neonBounce * nyBlvdZone * 0.35) * (0.45 + 0.55 * (1.0 - abs(N.y)));
+ambient += giBounce * albedo * (1.0 - metallic * 0.6);
 
     float reflStrength = (matType == 2) ? 1.05 : ((matType == 1 || matType == 10) ? 0.75 : (matType == 0 ? 0.62 : (matType == 9 ? 0.08 : 0.16)));
     vec3 groundRefl  = vec3(0.06, 0.08, 0.12);
