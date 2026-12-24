@@ -29,12 +29,30 @@ float worldGroundHeight(const Vec3& position) {
     return -0.05f;
 }
 
+bool isSolidWorldMesh(const StaticMesh& mesh) {
+    if (mesh.collapseProgress > 0.70f) return false;
+    if (mesh.name == "SouthTunnel_Arch" || mesh.name == "East_Tunnel_Entrance" ||
+        mesh.name == "PetrolStation_Canopy") return false;
+    return mesh.kind == MeshKind::Building || mesh.kind == MeshKind::Landmark ||
+           mesh.kind == MeshKind::PetrolStation || mesh.kind == MeshKind::StadiumWall ||
+           mesh.kind == MeshKind::Cathedral || mesh.kind == MeshKind::VoxelTower ||
+           mesh.kind == MeshKind::CupmarkedStone || mesh.kind == MeshKind::Aircraft ||
+           mesh.kind == MeshKind::LightPole || mesh.kind == MeshKind::Goalpost ||
+           mesh.kind == MeshKind::ForestTree;
+}
+
 bool overlapsBuilding(const std::vector<StaticMesh>& meshes, const Vec3& position,
                       float halfWidth, float halfDepth) {
     for (const StaticMesh& mesh : meshes) {
-        if (mesh.kind != MeshKind::Building || mesh.collapseProgress > 0.70f) continue;
-        if (std::fabs(position.x - mesh.position.x) < halfWidth + mesh.scale.x * 0.5f &&
-            std::fabs(position.z - mesh.position.z) < halfDepth + mesh.scale.z * 0.5f) {
+        if (!isSolidWorldMesh(mesh)) continue;
+        float mx = mesh.scale.x * 0.5f;
+        float mz = mesh.scale.z * 0.5f;
+        if (mesh.kind == MeshKind::ForestTree) {
+            mx = std::min(mx, 3.5f);
+            mz = std::min(mz, 3.5f);
+        }
+        if (std::fabs(position.x - mesh.position.x) < halfWidth + mx &&
+            std::fabs(position.z - mesh.position.z) < halfDepth + mz) {
             return true;
         }
     }
@@ -44,9 +62,15 @@ bool overlapsBuilding(const std::vector<StaticMesh>& meshes, const Vec3& positio
 StaticMesh* findOverlappingBuilding(std::vector<StaticMesh>& meshes, const Vec3& position,
                                     float halfWidth, float halfDepth) {
     for (StaticMesh& mesh : meshes) {
-        if (mesh.kind != MeshKind::Building || mesh.collapseProgress > 0.70f) continue;
-        if (std::fabs(position.x - mesh.position.x) < halfWidth + mesh.scale.x * 0.5f &&
-            std::fabs(position.z - mesh.position.z) < halfDepth + mesh.scale.z * 0.5f) {
+        if (!isSolidWorldMesh(mesh)) continue;
+        float mx = mesh.scale.x * 0.5f;
+        float mz = mesh.scale.z * 0.5f;
+        if (mesh.kind == MeshKind::ForestTree) {
+            mx = std::min(mx, 3.5f);
+            mz = std::min(mz, 3.5f);
+        }
+        if (std::fabs(position.x - mesh.position.x) < halfWidth + mx &&
+            std::fabs(position.z - mesh.position.z) < halfDepth + mz) {
             return &mesh;
         }
     }
@@ -133,6 +157,7 @@ void DriveVerseGame::initializeWorld() {
     buildLights();
     spawnVehicles();
     spawnNPCsAndFootball();
+    initializePolicePool();
     buildTenYearStockMarket();
 }
 
@@ -348,7 +373,7 @@ void DriveVerseGame::buildStaticCityWorld() {
          {0.0f, -0.85f, -180.0f}, {3000.0f, 1.60f, 3000.0f},
          {0.12f, 0.14f, 0.16f}, 0.82f, 0.12f);
     push("Vice_Ocean_Golden_Beach", "ViceBeachfront", MeshKind::Sand,
-         {0.0f, -0.10f, 320.0f}, {360.0f, 0.12f, 220.0f},
+         {0.0f, -0.10f, 320.0f}, {360.0f, 0.12f, 150.0f},
          {0.78f, 0.61f, 0.34f}, 0.94f, 0.0f);
     push("Central_Park_Green", "Downtown", MeshKind::ForestGrassPatch,
          {0.0f, -0.025f, 0.0f}, {40.0f, 0.05f, 40.0f},
@@ -633,19 +658,19 @@ void DriveVerseGame::buildStaticCityWorld() {
         int tx = (t % 6) - 3;
         int tz = (t / 6);
         float x = static_cast<float>(tx) * 28.0f + 14.0f;
-        float z = 330.0f + static_cast<float>(tz) * 26.0f;
+        float z = 448.0f + static_cast<float>(tz) * 24.0f;
         push("ForestGrass4K_" + std::to_string(t + 1), "WavingForest4K", MeshKind::ForestGrassPatch,
                {x + 5.0f, 0.45f, z + 4.0f}, {8.0f, 0.9f, 8.0f}, {0.18f, 0.54f, 0.18f}, 0.92f,
                0.0f, 0.65f, 0.0f,
                t % 2 == 0 ? "rostlinka_07c_ske.glb" : "clover_spring_ske.glb", true);
     }
     push("Forest_Waterfall_House", "WavingForest4K", MeshKind::ForestTree,
-         {0.0f, 27.0f, 395.0f}, {180.0f, 54.0f, 180.0f},
+         {0.0f, 9.5f, 505.0f}, {145.0f, 22.0f, 145.0f},
          {0.92f, 0.94f, 0.92f}, 0.82f, 0.0f, 0.0f, 0.0f,
          "forest_waterfall_house (1).glb", true);
     for (int c = 0; c < 6; ++c) {
         push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
-             {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
+             {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 485.0f + (c % 2) * 14.0f},
              {2.6f, 2.4f, 2.2f}, {0.50f, 0.49f, 0.46f}, 0.95f,
              0.05f, 0.0f, 0.0f, "cupmarked_stone.glb", true);
     }
@@ -1383,7 +1408,28 @@ void DriveVerseGame::update(float dt, const InputState& input) {
     player_.cameraYawOffset += input.lookDeltaX * 0.004f;
     player_.cameraPitchRad = clampf(player_.cameraPitchRad + input.lookDeltaY * 0.003f, -0.35f, 1.15f);
 
-        if (player_.activeVehicleIndex < 0) {
+        if (player_.isDead) {
+        player_.respawnTimer = std::max(0.0f, player_.respawnTimer - dt);
+        player_.fallProgress = 1.0f;
+        if (player_.respawnTimer <= 0.0f) {
+            if (player_.activeVehicleIndex >= 0 &&
+                static_cast<size_t>(player_.activeVehicleIndex) < vehicles_.size()) {
+                vehicles_[static_cast<size_t>(player_.activeVehicleIndex)].isPlayerControlled = false;
+                player_.activeVehicleIndex = -1;
+            }
+            player_.position = {-55.0f, worldGroundHeight({-55.0f, 0.0f, -40.0f}), -40.0f};
+            player_.velocity = {};
+            player_.health = player_.maxHealth;
+            player_.isDead = false;
+            player_.fallTimer = 0.0f;
+            player_.fallProgress = 0.0f;
+            police_.wantedStars = 0;
+            police_.crimeHeat = 0.0f;
+            economy_.cashInr = std::max(0.0, economy_.cashInr - 1500.0);
+        }
+    }
+
+    if (player_.activeVehicleIndex < 0) {
         const float groundY = worldGroundHeight(player_.position);
 
         // Check oncoming traffic impact -> GTA 6 grounded collapse (ZERO sky-flying)
@@ -1399,6 +1445,7 @@ void DriveVerseGame::update(float dt, const InputState& input) {
                     player_.velocity = {diff.x * invD * push, 0.0f, diff.z * invD * push};
                     player_.fallTimer = 2.6f;
                     player_.jiggleVel = 14.0f;
+                    applyPlayerDamage(clampf(std::abs(veh.speedKmh) * 0.55f, 8.0f, 45.0f));
                     break;
                 }
             }
@@ -1502,10 +1549,17 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
 
     for (size_t i = 0; i < vehicles_.size(); ++i) {
         VehicleInstance& v = vehicles_[i];
+        if (v.isWrecked) {
+            v.speedKmh = 0.0f;
+            v.velocity = {};
+            v.engineRpm = 0.0f;
+            v.hazardLightsOn = true;
+            continue;
+        }
         if (v.isPlayerControlled) {
             v.steerAngleRad = lerpf(v.steerAngleRad, input.moveRight * 0.52f, dt * 8.0f);
             stepVehicleTransmission(v, input.moveForward, dt);
-        } else if (v.isTrafficAI) {
+        } else if (v.isTrafficAI && !catalog_[static_cast<size_t>(v.specIndex)].isPolice) {
             v.headlightsOn = isNight;
             v.isReversing = false;
             if (v.speedKmh < 0.0f) v.speedKmh = 0.0f;
@@ -1533,10 +1587,12 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         if (StaticMesh* hitBuilding = findOverlappingBuilding(staticMeshes_, v.position,
                              spec.dimensions.x * 0.5f, spec.dimensions.z * 0.5f)) {
             const float impactSpeed = std::abs(v.speedKmh);
-            const float wallDmg = clampf(impactSpeed * 0.35f, 4.0f, 42.0f);
-            v.health = std::max(0.0f, v.health - wallDmg);
+            applyVehicleCrashDamage(i, {0.0f, 0.0f, v.isReversing ? -1.0f : 1.0f}, clampf(impactSpeed * 0.25f, 2.5f, 22.0f));
             if (impactSpeed >= 24.0f) {
                 damageBuildingAtImpact(*hitBuilding, v.position, impactSpeed);
+                if (v.isPlayerControlled) {
+                    reportCrime(CrimeType::PropertyDestruction, v.position, clampf(impactSpeed / 50.0f, 0.7f, 2.5f));
+                }
             }
             if (hitBuilding->collapsing && impactSpeed >= 85.0f) {
                 v.speedKmh *= 0.48f;
@@ -1551,8 +1607,8 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         if (v.isPlayerControlled) {
             player_.position = v.position;
             player_.yawRad = v.yawRad;
-            if (v.speedKmh > 140.0f && police_.wantedStars == 0) {
-                police_.wantedStars = 1;
+            if (std::abs(v.speedKmh) > police_.config.speedingThresholdKmh) {
+                reportCrime(CrimeType::Speeding, v.position, 1.0f);
             }
         }
     }
@@ -1573,9 +1629,27 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
                 vehicles_[b].speedKmh *= 0.42f;
                 vehicles_[a].yawRad += (vehicles_[b].position.x >= vehicles_[a].position.x ? -0.14f : 0.14f) * clampf(impactForce / 60.0f, 0.15f, 1.0f);
                 vehicles_[b].yawRad += (vehicles_[a].position.x >= vehicles_[b].position.x ? -0.14f : 0.14f) * clampf(impactForce / 60.0f, 0.15f, 1.0f);
-                const float dmg = clampf(8.0f + impactForce * 0.35f, 8.0f, 38.0f);
-                vehicles_[a].health = std::max(0.0f, vehicles_[a].health - dmg);
-                vehicles_[b].health = std::max(0.0f, vehicles_[b].health - dmg);
+                const float cosA = std::cos(-vehicles_[a].yawRad);
+                const float sinA = std::sin(-vehicles_[a].yawRad);
+                const Vec3 localA = {n.x * cosA - n.z * sinA, 0.0f, n.x * sinA + n.z * cosA};
+                const float cosB = std::cos(-vehicles_[b].yawRad);
+                const float sinB = std::sin(-vehicles_[b].yawRad);
+                const Vec3 localB = {-n.x * cosB + n.z * sinB, 0.0f, -n.x * sinB - n.z * cosB};
+                const float crashDmg = clampf(impactForce * 0.22f, 2.0f, 20.0f);
+                applyVehicleCrashDamage(a, localA, crashDmg);
+                applyVehicleCrashDamage(b, localB, crashDmg);
+                if ((vehicles_[a].isPlayerControlled || vehicles_[b].isPlayerControlled) &&
+                    impactForce >= 18.0f) {
+                    const size_t otherIdx = vehicles_[a].isPlayerControlled ? b : a;
+                    const bool hitPolice = catalog_[static_cast<size_t>(vehicles_[otherIdx].specIndex)].isPolice;
+                    if (hitPolice) {
+                        reportCrime(CrimeType::PoliceRamming, vehicles_[otherIdx].position,
+                                    clampf(impactForce / 40.0f, 1.0f, 3.0f));
+                    } else if (impactForce >= police_.config.recklessImpactKmh) {
+                        reportCrime(CrimeType::RecklessCollision, vehicles_[otherIdx].position,
+                                    clampf(impactForce / 50.0f, 0.8f, 2.5f));
+                    }
+                }
             }
         }
     }
@@ -1700,10 +1774,35 @@ void DriveVerseGame::stepDestructionAndDebris(float dt) {
 
 void DriveVerseGame::stepNPCs(float dt) {
     for (auto& n : npcs_) {
+        if (n.knockdownTimer > 0.0f) {
+            n.knockdownTimer = std::max(0.0f, n.knockdownTimer - dt);
+            if (n.knockdownTimer <= 0.0f && n.health <= 0.0f) {
+                n.health = 100.0f;
+            }
+            continue;
+        }
         n.walkPhase += dt * n.walkSpeed;
         float t = 0.5f + 0.5f * std::sin(n.walkPhase * 0.15f);
-        n.position = lerp3(n.patrolMin, n.patrolMax, t);
+        Vec3 nextPos = lerp3(n.patrolMin, n.patrolMax, t);
+        if (!overlapsBuilding(staticMeshes_, nextPos, 0.35f, 0.35f)) {
+            n.position = nextPos;
+        }
         n.yawRad = (std::cos(n.walkPhase * 0.15f) >= 0.0f) ? 0.0f : kPi;
+
+        for (size_t vi = 0; vi < vehicles_.size(); ++vi) {
+            const auto& v = vehicles_[vi];
+            if (v.isWrecked || std::abs(v.speedKmh) < 8.0f) continue;
+            const float dx = n.position.x - v.position.x;
+            const float dz = n.position.z - v.position.z;
+            if (dx * dx + dz * dz < 2.2f * 2.2f) {
+                n.health = std::max(0.0f, n.health - clampf(std::abs(v.speedKmh) * 0.8f, 15.0f, 100.0f));
+                n.knockdownTimer = (n.health <= 0.0f) ? 12.0f : 4.5f;
+                if (v.isPlayerControlled) {
+                    reportCrime(CrimeType::AssaultNPC, n.position, clampf(std::abs(v.speedKmh) / 30.0f, 1.0f, 3.0f));
+                }
+                break;
+            }
+        }
     }
 }
 
