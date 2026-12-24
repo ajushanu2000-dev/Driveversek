@@ -484,6 +484,7 @@ public:
     const std::vector<StaticMesh>& staticMeshes() const { return staticMeshes_; }
     const std::vector<PointLight>& lights() const { return lights_; }
     const std::vector<WalkingNPC>& npcs() const { return npcs_; }
+    std::vector<WalkingNPC>& npcsMutable() { return npcs_; }
     const FootballMatchState& football() const { return football_; }
     const ExpressTrainState& train() const { return train_; }
     const PoliceSystem& police() const { return police_; }
