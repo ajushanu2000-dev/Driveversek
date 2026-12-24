@@ -171,7 +171,7 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("lamborghini_aventador", "Lamborghini Aventador", "lamborghini_aventador.glb",
         VehicleCategory::SupercarSports, DoorMechanism::ScissorUpward, DriveSide::LHD,
         350.0f, 7, 0.16f, 11.2f, 8500.0f, {2.03f, 1.14f, 4.78f}, {0.95f, 0.42f, 0.05f}, 50100000);
-    add("ferrari_f40_lbwk", "Liberty Walk Ferrari F40", "nissan_r34_ff.glb",
+    add("ferrari_f40_lbwk", "Liberty Walk Ferrari F40", "lb_ferrari_f40.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         324.0f, 5, 0.18f, 10.1f, 7750.0f, {1.98f, 1.12f, 4.43f}, {0.86f, 0.08f, 0.08f}, 160000000);
     add("porsche_911_c4s", "Porsche 911 Carrera 4S", "toyota_altezza_trd.glb",
@@ -180,10 +180,10 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("audi_r8_v10_plus", "Audi R8 V10 Plus", "lamborghini_aventador.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         330.0f, 7, 0.16f, 10.6f, 8700.0f, {1.94f, 1.24f, 4.43f}, {0.10f, 0.35f, 0.82f}, 27200000);
-    add("audi_s5_cabriolet", "Audi S5 Cabriolet 2020", "toyota_corolla_2017.glb",
+    add("audi_s5_cabriolet", "Audi S5 Cabriolet 2020", "audi_s5_cabriolet_2020.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         250.0f, 8, 0.22f, 8.2f, 6800.0f, {1.85f, 1.38f, 4.70f}, {0.15f, 0.17f, 0.22f}, 8500000);
-    add("dodge_challenger_2015", "2015 Dodge Challenger", "nissan_r34_ff.glb",
+    add("dodge_challenger_2015", "2015 Dodge Challenger", "dodge_challenger_lb.glb",
         VehicleCategory::SupercarSports, DoorMechanism::StandardHinged, DriveSide::LHD,
         280.0f, 8, 0.22f, 8.9f, 6400.0f, {1.92f, 1.46f, 5.02f}, {0.22f, 0.22f, 0.26f}, 6800000);
     add("nissan_gtr_nismo", "Nissan GT-R NISMO", "nissan_gtr_patrol_2013.glb",
@@ -200,13 +200,13 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("mg_hector", "MG Hector", "mg_hector.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         195.0f, 6, 0.34f, 5.8f, 6000.0f, {1.84f, 1.76f, 4.70f}, {0.58f, 0.08f, 0.12f}, 1850000);
-    add("maruti_ertiga", "Maruti Suzuki Ertiga", "toyota_innova_zenix_2023.glb",
+    add("maruti_ertiga", "Maruti Suzuki Ertiga", "suzuki_ertiga_2022.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         170.0f, 6, 0.36f, 5.2f, 6000.0f, {1.74f, 1.69f, 4.39f}, {0.82f, 0.83f, 0.86f}, 1150000);
     add("tata_safari_2021", "Tata Safari 2021", "tata_safari_2021.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         175.0f, 6, 0.36f, 5.6f, 5000.0f, {1.89f, 1.79f, 4.66f}, {0.10f, 0.19f, 0.42f}, 2150000);
-    add("bmw_x7", "BMW X7", "range_rover_sport.glb",
+    add("bmw_x7", "BMW X7", "bmw_x7_2019.glb",
         VehicleCategory::SuvMpvPickup, DoorMechanism::StandardHinged, DriveSide::RHD,
         250.0f, 8, 0.24f, 7.9f, 6500.0f, {2.00f, 1.84f, 5.18f}, {0.16f, 0.18f, 0.22f}, 13000000);
     add("mercedes_amg_g63", "Mercedes-AMG G 63", "toyota_hilux_2022.glb",
@@ -235,13 +235,13 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("chevrolet_malibu_taxi", "Chevrolet Malibu Taxi", "malibu_taxi.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
         210.0f, 6, 0.34f, 6.0f, 6200.0f, {1.85f, 1.46f, 4.93f}, {0.95f, 0.72f, 0.05f}, 1700000, false, false, true);
-    add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "city_taxi.glb",
+    add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "autorikshaw_indian_tuktuk.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::OpenSide, DriveSide::RHD,
         65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.82f, 1.48f, 4.65f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
     add("laksana_sr2_bus", "Laksana SR2 Coach Bus", "laksana_sr2_bus.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::CoachPneumatic, DriveSide::RHD,
         110.0f, 6, 0.48f, 3.2f, 2800.0f, {2.55f, 3.70f, 12.00f}, {0.14f, 0.38f, 0.74f}, 8500000);
-    add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "nissan_r34_ff.glb",
+    add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "kawasaki_ninja_3d.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::NoneMotorcycle, DriveSide::Center,
         299.0f, 6, 0.16f, 11.5f, 14000.0f, {1.82f, 1.36f, 4.60f}, {0.18f, 0.80f, 0.18f}, 1679000);
     add("maruti_alto_800", "Maruti Alto 800", "tata_tiago.glb",
@@ -262,13 +262,13 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("nissan_gtr_patrol", "Nissan GT-R Patrol 2013", "nissan_gtr_patrol_2013.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         315.0f, 6, 0.16f, 10.6f, 7100.0f, {1.89f, 1.42f, 4.69f}, {0.10f, 0.14f, 0.24f}, 0, true);
-    add("lexus_lfa_patrol", "Lexus LFA Patrol", "lamborghini_aventador.glb",
+    add("lexus_lfa_patrol", "Lexus LFA Patrol", "lexus_lfa_2012_patrol.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         325.0f, 6, 0.16f, 10.4f, 9000.0f, {1.90f, 1.24f, 4.50f}, {0.10f, 0.16f, 0.28f}, 0, true);
-    add("shelby_gt500_patrol", "Ford Shelby GT500 Patrol", "nissan_gtr_patrol_2013.glb",
+    add("shelby_gt500_patrol", "Ford Shelby GT500 Patrol", "ford_shelby_gt500_patrol.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::LHD,
         290.0f, 7, 0.18f, 9.9f, 7500.0f, {1.94f, 1.40f, 4.81f}, {0.09f, 0.13f, 0.22f}, 0, true);
-    add("city_ambulance_108", "City Ambulance 108", "toyota_alphard_2025.glb",
+    add("city_ambulance_108", "City Ambulance 108", "ambulance_shvan92.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         145.0f, 5, 0.40f, 4.6f, 4500.0f, {1.88f, 1.98f, 5.05f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
 }
