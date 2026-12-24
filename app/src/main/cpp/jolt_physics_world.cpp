@@ -13,6 +13,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/EActivation.h>
@@ -86,6 +87,7 @@ struct JoltPhysicsWorld::Impl {
     std::vector<JPH::BodyID> vehicleBodies;
     std::vector<float> vehicleHalfHeights;
     JPH::BodyID playerBody;
+    std::unique_ptr<JPH::CharacterVirtual> playerCharacter;
     std::vector<JPH::BodyID> npcBodies;
     static constexpr float kHumanCapsuleHalfHeight = 0.55f;
     static constexpr float kHumanCapsuleRadius = 0.34f;
@@ -132,7 +134,8 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         const bool solid =
             m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
             m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral ||
-            m.kind == MeshKind::VoxelTower;
+            m.kind == MeshKind::VoxelTower ||
+            m.kind == MeshKind::Bridge || m.name.find("Sidewalk_") == 0;
         if (!solid) continue;
         const float hx = std::max(0.25f, m.scale.x * 0.48f);
         const float hy = std::max(0.25f, m.scale.y * 0.50f);
@@ -180,6 +183,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         bcs.mAngularDamping = 1.8f;
         bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         bcs.mMassPropertiesOverride.mMass = std::clamp(dims.x * dims.y * dims.z * 95.0f, 350.0f, 9000.0f);
+        bcs.mMotionQuality = JPH::EMotionQuality::LinearCast;
 
         JPH::BodyID id = bi.CreateAndAddBody(bcs, JPH::EActivation::Activate);
         impl_->vehicleBodies.push_back(id);
@@ -205,6 +209,20 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         bcs.mMassPropertiesOverride.mMass = 65.0f;
         impl_->playerBody = bi.CreateAndAddBody(bcs, JPH::EActivation::Activate);
     }
+    JPH::CharacterVirtualSettings charSettings;
+    charSettings.mShape = new JPH::CapsuleShape(
+        Impl::kHumanCapsuleHalfHeight, Impl::kHumanCapsuleRadius);
+    charSettings.mMaxSlopeAngle = JPH::DegreesToRadians(48.0f);
+    charSettings.mMass = 65.0f;
+    charSettings.mMaxStrength = 140.0f;
+    charSettings.mEnhancedInternalEdgeRemoval = true;
+    const PlayerState& ps = game.player();
+    impl_->playerCharacter = std::make_unique<JPH::CharacterVirtual>(
+        &charSettings,
+        JPH::RVec3(ps.position.x, ps.position.y + Impl::kHumanCenterYOffset, ps.position.z),
+        JPH::Quat::sIdentity(),
+        0,
+        &impl_->physicsSystem);
 
     // Dynamic human capsules for walking NPCs
     const auto& npcs = game.npcs();
@@ -294,6 +312,41 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
 
     const float clampedDt = std::clamp(dt, 0.001f, 0.033f);
     impl_->physicsSystem.Update(clampedDt, 1, impl_->tempAllocator.get(), impl_->jobSystem.get());
+
+    if (impl_->playerCharacter) {
+        const PlayerState& p = game.player();
+        if (activeIdx < 0) {
+            const JPH::RVec3 curPos = impl_->playerCharacter->GetPosition();
+            const float drift = std::hypot(
+                static_cast<float>(curPos.GetX()) - p.position.x,
+                static_cast<float>(curPos.GetZ()) - p.position.z);
+            if (drift > 1.5f || curPos.GetY() > 100.0) {
+                impl_->playerCharacter->SetPosition(
+                    JPH::RVec3(p.position.x, p.position.y + Impl::kHumanCenterYOffset, p.position.z));
+            }
+            impl_->playerCharacter->SetLinearVelocity(JPH::Vec3(p.velocity.x, -0.5f, p.velocity.z));
+            JPH::CharacterVirtual::ExtendedUpdateSettings updateSettings;
+            updateSettings.mStickToFloorStepDown = JPH::Vec3(0.0f, -0.45f, 0.0f);
+            updateSettings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.42f, 0.0f);
+            impl_->playerCharacter->ExtendedUpdate(
+                clampedDt,
+                impl_->physicsSystem.GetGravity(),
+                updateSettings,
+                impl_->physicsSystem.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+                impl_->physicsSystem.GetDefaultLayerFilter(Layers::MOVING),
+                {},
+                {},
+                *impl_->tempAllocator);
+            const JPH::RVec3 cpos = impl_->playerCharacter->GetPosition();
+            PlayerState& pm = game.playerMutable();
+            pm.position.x = static_cast<float>(cpos.GetX());
+            pm.position.z = static_cast<float>(cpos.GetZ());
+            pm.position.y = std::max(0.0f, static_cast<float>(cpos.GetY()) - Impl::kHumanCenterYOffset);
+        } else {
+            impl_->playerCharacter->SetPosition(
+                JPH::RVec3(p.position.x, 200.0f, p.position.z));
+        }
+    
 
     for (size_t i = 0; i < count; ++i) {
         const JPH::BodyID id = impl_->vehicleBodies[i];
@@ -388,6 +441,7 @@ void JoltPhysicsWorld::shutdown() {
     impl_->vehicleBodies.clear();
     impl_->staticBodies.clear();
     impl_->vehicleHalfHeights.clear();
+    impl_->playerCharacter.reset();
     impl_->jobSystem.reset();
     impl_->tempAllocator.reset();
     JPH::UnregisterTypes();
