@@ -31,6 +31,7 @@ float worldGroundHeight(const Vec3& position) {
 
 bool isSolidWorldMesh(const StaticMesh& mesh) {
     if (mesh.collapseProgress > 0.70f) return false;
+    if (mesh.scale.y < 0.6f) return false;
     if (mesh.name == "SouthTunnel_Arch" || mesh.name == "East_Tunnel_Entrance" ||
         mesh.name == "PetrolStation_Canopy") return false;
     return mesh.kind == MeshKind::Building || mesh.kind == MeshKind::Landmark ||
@@ -665,7 +666,7 @@ void DriveVerseGame::buildStaticCityWorld() {
                t % 2 == 0 ? "rostlinka_07c_ske.glb" : "clover_spring_ske.glb", true);
     }
     push("Forest_Waterfall_House", "WavingForest4K", MeshKind::ForestTree,
-         {0.0f, 9.5f, 505.0f}, {145.0f, 22.0f, 145.0f},
+         {95.0f, 9.5f, 505.0f}, {145.0f, 22.0f, 145.0f},
          {0.92f, 0.94f, 0.92f}, 0.82f, 0.0f, 0.0f, 0.0f,
          "forest_waterfall_house (1).glb", true);
     for (int c = 0; c < 6; ++c) {
