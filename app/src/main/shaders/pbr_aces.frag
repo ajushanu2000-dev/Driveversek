@@ -1,11 +1,11 @@
 #version 450
 
-precision mediump float;
+precision highp float;
 
-layout(location = 0) in mediump vec3 fragWorldNormal;
+layout(location = 0) in highp vec3 fragWorldNormal;
 layout(location = 1) in highp vec3 fragWorldPos;
-layout(location = 2) in mediump vec2 fragTexCoord;
-layout(location = 3) in mediump float fragDamage;
+layout(location = 2) in highp vec2 fragTexCoord;
+layout(location = 3) in highp float fragDamage;
 layout(set = 0, binding = 0) uniform sampler2D baseColorSampler;
 
 // Strictly 128 bytes (Vulkan 1.1 Android GPU guaranteed minimum)
@@ -180,15 +180,13 @@ void main() {
             }
         }
     } else if (matType == 2) {
-        // Ultra-Glossy 4K Car Clearcoat + Micro-Flake Sparkle + Crash Damage Cracks
-        roughness = clamp(roughness * 0.48, 0.05, 0.22);
-        if (fragDamage > 0.05) {
-            float crackNoise = abs(sin(fragWorldPos.x * 26.0 + fragWorldPos.y * 19.0) *
-                                   cos(fragWorldPos.z * 23.0 - fragWorldPos.y * 14.0));
-            float crackLine = smoothstep(0.08, 0.015, crackNoise) * fragDamage;
-            albedo = mix(albedo, vec3(0.04, 0.04, 0.05), clamp(crackLine * 0.92, 0.0, 0.85));
-            roughness = mix(roughness, 0.88, clamp(crackLine, 0.0, 0.9));
-            metallic = mix(metallic, 0.12, crackLine);
+        // Ultra-Glossy 4K Automotive Clearcoat (clean body, no dark procedural grid lines)
+        roughness = clamp(roughness * 0.42, 0.04, 0.18);
+        metallic = clamp(max(metallic, 0.35), 0.35, 0.88);
+        if (fragDamage > 0.55) {
+            float scuff = clamp((fragDamage - 0.55) * 1.1, 0.0, 0.45);
+            roughness = mix(roughness, 0.48, scuff);
+            albedo *= mix(1.0, 0.85, scuff);
         }
     } else if (matType == 3) {
         albedo *= mix(0.88, 1.06, step(0.5, fract(fragWorldPos.x * 0.45)));
@@ -234,7 +232,7 @@ void main() {
     float specExp = mix(10.0, 128.0, gloss * gloss);
     float specAmt = pow(NdotH, specExp) * (specExp * 0.028 + 0.15);
 
-    float shadowContrast = smoothstep(0.0, 0.22, NdotL);
+    float shadowContrast = smoothstep(-0.06, 0.28, NdotL);
     vec3 sunTint = vec3(1.00, 0.93, 0.84);
     vec3 kD = (1.0 - F) * (1.0 - metallic);
     vec3 direct = (kD * albedo * 0.3183 + F * specAmt) * sunTint * (sunIntensity * 1.18) * NdotL * shadowContrast;
@@ -247,21 +245,28 @@ void main() {
     float headPool = (matType == 0) ? (smoothstep(34.0, 6.0, dist) * 0.16) : 0.0;
     streetGlow += vec3(1.0, 0.92, 0.76) * (albedo * 0.4 + gloss * 0.3) * headPool;
 
-    // Subtle 3D clearcoat highlight for cars & rim pop for character
+    // Dual-lobe 3D clearcoat highlight for cars & rim pop for character
+    vec3 R = reflect(-V, N);
     if (clearcoat > 0.01 || matType == 2) {
-        float coatSpec = pow(NdotH, 96.0) * 1.25;
-        direct += vec3(coatSpec) * sunTint * sunIntensity * NdotL;
+        float coatSpec = pow(NdotH, 160.0) * 1.85 + pow(NdotH, 32.0) * 0.35;
+        direct += vec3(coatSpec) * sunTint * sunIntensity * smoothstep(0.0, 0.15, NdotL);
     }
-    float rim = fres * smoothstep(0.0, 0.45, 1.0 - NdotL);
-    vec3 rimGlow = vec3(1.0, 0.76, 0.50) * rim * (matType == 2 ? 0.28 : (matType == 9 ? 0.18 : 0.05));
+    float rim = fres * smoothstep(0.0, 0.50, 1.0 - NdotL);
+    vec3 rimGlow = vec3(1.0, 0.80, 0.58) * rim * (matType == 2 ? 0.42 : (matType == 9 ? 0.18 : 0.05));
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.03, 0.035, 0.05), vec3(0.20, 0.28, 0.42), hemi) * albedo * (matType == 9 ? 0.76 : 0.88);
+    vec3 ambient = mix(vec3(0.045, 0.055, 0.08), vec3(0.24, 0.34, 0.50), hemi) * albedo * (matType == 9 ? 0.78 : 0.94);
 
-    float reflStrength = (matType == 1 || matType == 2 || matType == 10) ? 0.72 : (matType == 0 ? 0.62 : (matType == 9 ? 0.08 : 0.14));
-    float reflY = clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 envReflColor = mix(vec3(0.10, 0.14, 0.24), vec3(0.92, 0.68, 0.48), reflY);
-    vec3 skyRefl = envReflColor * F * gloss * reflStrength;
+    float reflStrength = (matType == 2) ? 1.05 : ((matType == 1 || matType == 10) ? 0.75 : (matType == 0 ? 0.62 : (matType == 9 ? 0.08 : 0.16)));
+    vec3 groundRefl  = vec3(0.06, 0.08, 0.12);
+    vec3 horizonRefl = vec3(0.98, 0.62, 0.34);
+    vec3 zenithRefl  = vec3(0.14, 0.26, 0.56);
+    vec3 envReflColor = (R.y < 0.0)
+        ? mix(horizonRefl * 0.55, groundRefl, smoothstep(0.0, -0.35, R.y))
+        : mix(horizonRefl, zenithRefl, smoothstep(0.0, 0.55, R.y));
+    float sunRefl = pow(max(dot(R, sunDir), 0.0), 72.0) * (matType == 2 ? 1.6 : 0.45);
+    envReflColor += vec3(1.0, 0.92, 0.75) * sunRefl;
+    vec3 skyRefl = envReflColor * mix(F, vec3(0.22 + 0.78 * fres), matType == 2 ? 0.55 : 0.0) * gloss * reflStrength;
 
     vec3 hdrColor = ambient + direct + coolFill + streetGlow + skyRefl + rimGlow + materialEmission;
 
