@@ -642,7 +642,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     push("Forest_Waterfall_House", "WavingForest4K", MeshKind::ForestTree,
          {0.0f, 27.0f, 395.0f}, {180.0f, 54.0f, 180.0f},
          {0.92f, 0.94f, 0.92f}, 0.82f, 0.0f, 0.0f, 0.0f,
-         "forest_waterfall_house.glb", true);
+         "forest_waterfall_house (1).glb", true);
     for (int c = 0; c < 6; ++c) {
         push("CupmarkedStone_" + std::to_string(c + 1), "WavingForest4K", MeshKind::CupmarkedStone,
              {-40.0f + static_cast<float>(c) * 16.0f, 1.2f, 395.0f + (c % 2) * 14.0f},
