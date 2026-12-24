@@ -19,6 +19,7 @@ public:
     void setEngineRpm(float rpm);
     void setHornEnabled(bool enabled);
     void playDoorLatch();
+    void setPoliceSiren(float intensity, bool wailMode);
 
 private:
 #ifdef __ANDROID__
@@ -35,6 +36,10 @@ private:
     float hornPhaseA_ = 0.0f;
     float hornPhaseB_ = 0.0f;
     uint32_t noiseState_ = 0xC001D00Du;
+    std::atomic<float> sirenIntensity_{0.0f};
+    std::atomic<bool> sirenWail_{false};
+    float sirenPhase_ = 0.0f;
+    float sirenLfoPhase_ = 0.0f;
 };
 
 }  // namespace driveverse
