@@ -298,12 +298,17 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
     float sunRefl = pow(max(dot(R, sunDir), 0.0), 72.0) * (matType == 2 ? 1.6 : 0.45);
     envReflColor += vec3(1.0, 0.92, 0.75) * sunRefl;
     vec3 skyRefl = envReflColor * mix(F, vec3(0.22 + 0.78 * fres), matType == 2 ? 0.55 : 0.0) * gloss * reflStrength;
-
+    // Real-world grounded contact ambient occlusion near road/ground level
+    float groundAO = (matType == 0 || matType == 10) ? 1.0 : mix(0.68, 1.0, smoothstep(0.0, 1.6, max(fragWorldPos.y, 0.0)));
+    ambient *= groundAO;
+    
     vec3 hdrColor = ambient + direct + coolFill + streetGlow + skyRefl + rimGlow + materialEmission;
 
-    // Clean subtle atmospheric distance depth
-    float fogFactor = clamp((dist - 210.0) / 450.0, 0.0, 0.32) * 0.26;
-    hdrColor = mix(hdrColor, vec3(0.58, 0.48, 0.56), fogFactor);
+  // Real-world atmospheric aerial perspective with Mie volumetric sun-scatter haze
+  float sunScatter = pow(max(dot(-V, sunDir), 0.0), 5.0);
+  vec3 hazeColor = mix(vec3(0.42, 0.48, 0.64), vec3(0.98, 0.66, 0.40), sunScatter * 0.75 + 0.15);
+  float fogFactor = clamp((dist - 170.0) / 420.0, 0.0, 0.48) * 0.42;
+  hdrColor = mix(hdrColor, hazeColor, fogFactor);
 
     outColor = vec4(sqrt(max(acesFast(hdrColor), vec3(0.0001))), 1.0);
 }
