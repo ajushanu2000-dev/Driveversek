@@ -64,6 +64,7 @@ bool ProceduralAudio::initialize() {
 void ProceduralAudio::shutdown() {
     setEngineRpm(0.0f);
     setHornEnabled(false);
+    setPoliceSiren(0.0f, false);
     latchFramesRemaining_.store(0, std::memory_order_relaxed);
 #ifdef __ANDROID__
     if (stream_) {
@@ -88,6 +89,11 @@ void ProceduralAudio::setHornEnabled(bool enabled) {
     hornEnabled_.store(enabled, std::memory_order_relaxed);
 }
 
+void ProceduralAudio::setPoliceSiren(float intensity, bool wailMode) {
+    sirenIntensity_.store(std::max(0.0f, std::min(1.0f, intensity)), std::memory_order_relaxed);
+    sirenWail_.store(wailMode, std::memory_order_relaxed);
+}
+
 void ProceduralAudio::playDoorLatch() {
     const uint32_t samples = static_cast<uint32_t>(sampleRate_ * 0.045f);
     latchFramesRemaining_.store(samples, std::memory_order_relaxed);
@@ -105,6 +111,9 @@ aaudio_data_callback_result_t ProceduralAudio::render(
     float* samples, int32_t numFrames, int32_t channels) {
     const float rpm = engineRpm_.load(std::memory_order_relaxed);
     const bool horn = hornEnabled_.load(std::memory_order_relaxed);
+    const float sirenLevel = sirenIntensity_.load(std::memory_order_relaxed);
+    const bool sirenWail = sirenWail_.load(std::memory_order_relaxed);
+    const float sirenLfoStep = kTwoPi * (sirenWail ? 0.55f : 1.65f) / static_cast<float>(sampleRate_);
     const float firingHz = std::max(1.0f, rpm / 30.0f);
     const float engineAmplitude = rpm > 0.0f ? 0.055f + std::min(rpm / 9000.0f, 1.0f) * 0.085f : 0.0f;
     const float engineStep = kTwoPi * firingHz / static_cast<float>(sampleRate_);
@@ -128,6 +137,15 @@ aaudio_data_callback_result_t ProceduralAudio::render(
             hornPhaseB_ += hornStepB;
             if (hornPhaseA_ >= kTwoPi) hornPhaseA_ -= kTwoPi;
             if (hornPhaseB_ >= kTwoPi) hornPhaseB_ -= kTwoPi;
+        }
+
+        if (sirenLevel > 0.005f) {
+            sirenLfoPhase_ += sirenLfoStep;
+            if (sirenLfoPhase_ >= kTwoPi) sirenLfoPhase_ -= kTwoPi;
+            const float sirenFreq = 680.0f + 440.0f * (0.5f + 0.5f * std::sin(sirenLfoPhase_));
+            sirenPhase_ += kTwoPi * sirenFreq / static_cast<float>(sampleRate_);
+            if (sirenPhase_ >= kTwoPi) sirenPhase_ -= kTwoPi;
+            sample += sirenLevel * 0.14f * (0.75f * std::sin(sirenPhase_) + 0.25f * std::sin(sirenPhase_ * 2.0f));
         }
 
         uint32_t latchFrames = latchFramesRemaining_.load(std::memory_order_relaxed);
