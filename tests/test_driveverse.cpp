@@ -368,6 +368,131 @@ int main() {
     GlbAssetSummary summary = GlbAssetLoader::inspectBuffer("tata_tiago.glb", mockGlb.data(), mockGlb.size());
     assert(summary.validGlb && summary.gltfVersion == 2 && summary.has4KTexturesHint);
 
+    // 14. Verify lowered forest, Vice Ocean Golden Beach scale, and solid non-building collision
+    bool foundForestWaterfall = false;
+    bool foundGoldenBeach = false;
+    const StaticMesh* cupmarkedStone = nullptr;
+    for (const StaticMesh& mesh : game.staticMeshes()) {
+        if (mesh.name == "Forest_Waterfall_House") {
+            foundForestWaterfall = true;
+            assert(mesh.position.y <= 12.0f);
+            assert(mesh.scale.y <= 25.0f);
+            assert(mesh.position.z >= 450.0f);
+        }
+        if (mesh.name == "Vice_Ocean_Golden_Beach") {
+            foundGoldenBeach = true;
+            assert(mesh.scale.z <= 160.0f);
+        }
+        if (mesh.name == "CupmarkedStone_1") {
+            cupmarkedStone = &mesh;
+        }
+    }
+    assert(foundForestWaterfall);
+    assert(foundGoldenBeach);
+    assert(cupmarkedStone != nullptr);
+    {
+        DriveVerseGame colGame;
+        const float halfX = cupmarkedStone->scale.x * 0.5f;
+        colGame.playerMutable().position = {
+            cupmarkedStone->position.x - halfX - 0.8f,
+            0.0f,
+            cupmarkedStone->position.z
+        };
+        InputState walkRight;
+        walkRight.moveRight = 1.0f;
+        colGame.playerMutable().yawRad = 0.0f;
+        for (int i = 0; i < 40; ++i) {
+            colGame.update(0.05f, walkRight);
+        }
+        assert(colGame.player().position.x < cupmarkedStone->position.x);
+    }
+
+    // 15. Verify car dents, windshield cracks, non-invincible vehicle wrecking, and player damage/respawn
+    {
+        DriveVerseGame crashGame;
+        crashGame.applyVehicleCrashDamage(0, {0.0f, 0.0f, 1.0f}, 10.0f);
+        assert(crashGame.vehicles()[0].dentFront > 0.0f);
+        assert(crashGame.vehicles()[0].windshieldCrack > 0.0f);
+        assert(crashGame.vehicles()[0].health < 100.0f);
+
+        for (int i = 0; i < 50 && crashGame.vehicles()[0].health > 0.0f; ++i) {
+            crashGame.applyVehicleCrashDamage(0, {0.0f, 0.0f, 1.0f}, 25.0f);
+        }
+        assert(crashGame.vehicles()[0].health == 0.0f);
+        assert(crashGame.vehicles()[0].isWrecked == true);
+        assert(crashGame.selectVehicleForPlayer(0));
+        InputState fullThrottle;
+        fullThrottle.moveForward = 1.0f;
+        for (int i = 0; i < 20; ++i) {
+            crashGame.update(0.05f, fullThrottle);
+        }
+        assert(crashGame.vehicles()[0].speedKmh < 0.1f);
+
+        crashGame.applyPlayerDamage(150.0f);
+        assert(crashGame.player().isDead == true);
+        for (int i = 0; i < 40; ++i) {
+            crashGame.update(0.1f, idleInput);
+        }
+        assert(!crashGame.player().isDead && crashGame.player().health == crashGame.player().maxHealth);
+    }
+
+    // 16. Verify complete upgraded police system
+    {
+        DriveVerseGame policeGame;
+        assert(policeGame.police().vehicleUnits.size() == 3);
+        assert(policeGame.police().officers.size() == 6);
+
+        // Crime deduplication
+        policeGame.reportCrime(CrimeType::Speeding, {0.0f, 0.0f, 0.0f}, 1.0f);
+        const int starsAfterFirst = policeGame.police().wantedStars;
+        const float heatAfterFirst = policeGame.police().crimeHeat;
+        policeGame.reportCrime(CrimeType::Speeding, {0.0f, 0.0f, 0.0f}, 1.0f);
+        assert(policeGame.police().wantedStars == 1);
+        assert(starsAfterFirst == 1);
+        assert(policeGame.police().crimeHeat < heatAfterFirst * 1.99f);
+
+        // Escalate across all 5 wanted levels (1* -> 5*) using distinct CrimeType calls
+        policeGame.reportCrime(CrimeType::RecklessCollision, {0.0f, 0.0f, 0.0f}, 2.0f);
+        policeGame.reportCrime(CrimeType::PropertyDestruction, {0.0f, 0.0f, 0.0f}, 2.0f);
+        policeGame.reportCrime(CrimeType::AssaultNPC, {0.0f, 0.0f, 0.0f}, 2.0f);
+        policeGame.reportCrime(CrimeType::PoliceRamming, {0.0f, 0.0f, 0.0f}, 2.0f);
+        policeGame.reportCrime(CrimeType::EvadingArrest, {0.0f, 0.0f, 0.0f}, 2.0f);
+        assert(policeGame.police().wantedStars == 5);
+        assert(!policeGame.police().radioLog.empty());
+
+        // Save & restore
+        std::string saved = policeGame.serializePoliceState();
+        DriveVerseGame restoredGame;
+        assert(restoredGame.deserializePoliceState(saved));
+        assert(restoredGame.police().wantedStars == 5);
+
+        // Day vs night flashlights
+        policeGame.setTimeOfDayHours(12.0f);
+        policeGame.update(0.05f, idleInput);
+        assert(!policeGame.police().officers[0].flashlightOn);
+        policeGame.setTimeOfDayHours(22.0f);
+        policeGame.update(0.05f, idleInput);
+        assert(policeGame.police().officers[0].flashlightOn);
+
+        // Pursuit, LOS loss, wanted decay, siren off, and long-duration stability
+        policeGame.playerMutable().position = {420.0f, 0.0f, 0.0f};
+        for (int i = 0; i < 750; ++i) {
+            policeGame.update(0.1f, idleInput);
+        }
+        assert(policeGame.police().wantedStars == 0);
+        assert(policeGame.police().sirenAudioIntensity <= 0.001f);
+        for (const PoliceVehicleUnit& unit : policeGame.police().vehicleUnits) {
+            assert(std::isfinite(unit.targetPos.x) && std::isfinite(unit.targetPos.y) && std::isfinite(unit.targetPos.z));
+            if (unit.vehicleIndex >= 0 && static_cast<size_t>(unit.vehicleIndex) < policeGame.vehicles().size()) {
+                const auto& p = policeGame.vehicles()[static_cast<size_t>(unit.vehicleIndex)].position;
+                assert(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
+            }
+        }
+        for (const PoliceOfficer& officer : policeGame.police().officers) {
+            assert(std::isfinite(officer.position.x) && std::isfinite(officer.position.y) && std::isfinite(officer.position.z));
+        }
+    }
+
     std::cout << "ALL DRIVEVERSE 4K ULTRA C++17 TESTS PASSED!\n"
               << "  Graphics Preset: Ultra4K (" << game.graphicsConfig().textureResolution
               << "x" << game.graphicsConfig().textureResolution << " PBR + "
