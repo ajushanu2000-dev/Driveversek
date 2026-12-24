@@ -1,4 +1,5 @@
 #include "driveverse_game.h"
+#include "jolt_physics_world.h"
 #include "procedural_audio.h"
 #include "vulkan_renderer.h"
 
@@ -21,6 +22,7 @@ struct EngineAppState {
     driveverse::DriveVerseGame game;
     driveverse::VulkanRenderer renderer;
     driveverse::ProceduralAudio audio;
+    driveverse::JoltPhysicsWorld physics;
     driveverse::InputState input;
     bool active = false;
     driveverse::MobilePhoneUiState phoneUi{false, 0, 0, 0};
@@ -639,6 +641,7 @@ Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 
 void android_main(struct android_app* app) {
     EngineAppState state;
+        state.physics.initialize(state.game);
     app->userData = &state;
     app->onAppCmd = handleAppCmd;
     app->onInputEvent = handleInputEvent;
@@ -656,6 +659,7 @@ void android_main(struct android_app* app) {
             if (app->destroyRequested) {
                 state.audio.shutdown();
                 state.renderer.shutdown();
+                state.physics.shutdown();
                 return;
             }
         }
@@ -678,6 +682,7 @@ void android_main(struct android_app* app) {
 
             const driveverse::HandIKPhase handIKBefore = state.game.player().handIK.phase;
             state.game.update(dt, state.input);
+            state.physics.step(state.game, dt);
             if (handIKBefore == driveverse::HandIKPhase::ReachingHandle &&
                 state.game.player().handIK.phase == driveverse::HandIKPhase::MovingDoor) {
                 state.audio.playDoorLatch();
