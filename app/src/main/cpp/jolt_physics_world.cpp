@@ -1,0 +1,284 @@
+#include "jolt_physics_world.h"
+
+#include <algorithm>
+#include <cmath>
+
+#ifdef DRIVEVERSE_USE_JOLT
+#include <Jolt/Jolt.h>
+#include <Jolt/RegisterTypes.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/EActivation.h>
+
+namespace driveverse {
+
+namespace {
+namespace Layers {
+static constexpr JPH::ObjectLayer NON_MOVING = 0;
+static constexpr JPH::ObjectLayer MOVING = 1;
+static constexpr JPH::ObjectLayer NUM_LAYERS = 2;
+} // namespace Layers
+
+namespace BroadPhaseLayers {
+static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
+static constexpr JPH::BroadPhaseLayer MOVING(1);
+static constexpr JPH::uint NUM_LAYERS = 2;
+} // namespace BroadPhaseLayers
+
+class ObjectLayerPairFilterImpl final : public JPH::ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override {
+        switch (inObject1) {
+            case Layers::NON_MOVING: return inObject2 == Layers::MOVING;
+            case Layers::MOVING: return true;
+            default: return false;
+        }
+    }
+};
+
+class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface {
+public:
+    BPLayerInterfaceImpl() {
+        map_[Layers::NON_MOVING] = BroadPhaseLayers::NON_MOVING;
+        map_[Layers::MOVING] = BroadPhaseLayers::MOVING;
+    }
+    JPH::uint GetNumBroadPhaseLayers() const override { return BroadPhaseLayers::NUM_LAYERS; }
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const override {
+        return map_[inLayer];
+    }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer inLayer) const override {
+        return static_cast<JPH::BroadPhaseLayer::Type>(inLayer) == 0 ? "NON_MOVING" : "MOVING";
+    }
+#endif
+private:
+    JPH::BroadPhaseLayer map_[Layers::NUM_LAYERS];
+};
+
+class ObjectVsBroadPhaseLayerFilterImpl final : public JPH::ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override {
+        switch (inLayer1) {
+            case Layers::NON_MOVING: return inLayer2 == BroadPhaseLayers::MOVING;
+            case Layers::MOVING: return true;
+            default: return false;
+        }
+    }
+};
+} // namespace
+
+struct JoltPhysicsWorld::Impl {
+    bool initialized = false;
+    BPLayerInterfaceImpl bpLayerInterface;
+    ObjectVsBroadPhaseLayerFilterImpl objVsBpFilter;
+    ObjectLayerPairFilterImpl objLayerPairFilter;
+    std::unique_ptr<JPH::TempAllocatorImpl> tempAllocator;
+    std::unique_ptr<JPH::JobSystemThreadPool> jobSystem;
+    JPH::PhysicsSystem physicsSystem;
+    std::vector<JPH::BodyID> staticBodies;
+    std::vector<JPH::BodyID> vehicleBodies;
+    std::vector<float> vehicleHalfHeights;
+};
+
+JoltPhysicsWorld::JoltPhysicsWorld() : impl_(std::make_unique<Impl>()) {}
+JoltPhysicsWorld::~JoltPhysicsWorld() { shutdown(); }
+bool JoltPhysicsWorld::isInitialized() const { return impl_ && impl_->initialized; }
+
+void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
+    if (impl_->initialized) return;
+
+    JPH::RegisterDefaultAllocator();
+    if (JPH::Factory::sInstance == nullptr) {
+        JPH::Factory::sInstance = new JPH::Factory();
+    }
+    JPH::RegisterTypes();
+
+    impl_->tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(4 * 1024 * 1024);
+    impl_->jobSystem = std::make_unique<JPH::JobSystemThreadPool>(
+        JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 2);
+
+    impl_->physicsSystem.Init(
+        2048, 0, 2048, 2048,
+        impl_->bpLayerInterface, impl_->objVsBpFilter, impl_->objLayerPairFilter);
+    impl_->physicsSystem.SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
+
+    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+
+    // Static ground plane
+    {
+        JPH::BoxShapeSettings floorShape(JPH::Vec3(2000.0f, 1.0f, 2000.0f));
+        JPH::BodyCreationSettings floorSettings(
+            floorShape.Create().Get(), JPH::RVec3(0.0, -1.0, 0.0),
+            JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
+        floorSettings.mFriction = 0.75f;
+        JPH::BodyID id = bi.CreateAndAddBody(floorSettings, JPH::EActivation::DontActivate);
+        if (!id.IsInvalid()) impl_->staticBodies.push_back(id);
+    }
+
+    // Static building/landmark/wall colliders
+    for (const StaticMesh& m : game.staticMeshes()) {
+        const bool solid =
+            m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
+            m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral ||
+            m.kind == MeshKind::VoxelTower;
+        if (!solid) continue;
+        const float hx = std::max(0.25f, m.scale.x * 0.48f);
+        const float hy = std::max(0.25f, m.scale.y * 0.50f);
+        const float hz = std::max(0.25f, m.scale.z * 0.48f);
+        if (hx > 150.0f || hz > 150.0f) continue;
+
+        JPH::BoxShapeSettings shape(JPH::Vec3(hx, hy, hz));
+        JPH::BodyCreationSettings bcs(
+            shape.Create().Get(),
+            JPH::RVec3(m.position.x, m.position.y, m.position.z),
+            JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yawRad),
+            JPH::EMotionType::Static, Layers::NON_MOVING);
+        bcs.mFriction = 0.6f;
+        bcs.mRestitution = 0.2f;
+        JPH::BodyID id = bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+        if (!id.IsInvalid()) impl_->staticBodies.push_back(id);
+    }
+
+    // Dynamic rigid bodies for every vehicle
+    const auto& catalog = game.vehicleCatalog();
+    const auto& vehicles = game.vehicles();
+    impl_->vehicleBodies.reserve(vehicles.size());
+    impl_->vehicleHalfHeights.reserve(vehicles.size());
+    for (const VehicleInstance& v : vehicles) {
+        Vec3 dims{1.9f, 1.5f, 4.4f};
+        if (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catalog.size()) {
+            dims = catalog[static_cast<size_t>(v.specIndex)].dimensions;
+        }
+        const float hx = std::max(0.45f, dims.x * 0.46f);
+        const float hy = std::max(0.45f, dims.y * 0.48f);
+        const float hz = std::max(0.85f, dims.z * 0.46f);
+
+        JPH::BoxShapeSettings shape(JPH::Vec3(hx, hy, hz));
+        JPH::BodyCreationSettings bcs(
+            shape.Create().Get(),
+            JPH::RVec3(v.position.x, v.position.y + hy, v.position.z),
+            JPH::Quat::sRotation(JPH::Vec3::sAxisY(), v.yawRad),
+            JPH::EMotionType::Dynamic, Layers::MOVING);
+        bcs.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX |
+                           JPH::EAllowedDOFs::TranslationZ |
+                           JPH::EAllowedDOFs::RotationY;
+        bcs.mFriction = 0.55f;
+        bcs.mRestitution = 0.22f;
+        bcs.mLinearDamping = 0.30f;
+        bcs.mAngularDamping = 1.8f;
+        bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        bcs.mMassPropertiesOverride.mMass = std::clamp(dims.x * dims.y * dims.z * 95.0f, 350.0f, 9000.0f);
+
+        JPH::BodyID id = bi.CreateAndAddBody(bcs, JPH::EActivation::Activate);
+        impl_->vehicleBodies.push_back(id);
+        impl_->vehicleHalfHeights.push_back(hy);
+    }
+
+    impl_->physicsSystem.OptimizeBroadPhase();
+    impl_->initialized = true;
+}
+
+void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
+    if (!impl_->initialized || dt <= 0.0f) return;
+
+    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+    auto& vehicles = game.vehiclesMutable();
+    const size_t count = std::min(vehicles.size(), impl_->vehicleBodies.size());
+
+    std::vector<Vec3> intendedVel(count);
+    for (size_t i = 0; i < count; ++i) {
+        const JPH::BodyID id = impl_->vehicleBodies[i];
+        if (id.IsInvalid()) continue;
+        const VehicleInstance& v = vehicles[i];
+        intendedVel[i] = v.velocity;
+
+        const float speedMps = std::hypot(v.velocity.x, v.velocity.z);
+        if (v.isPlayerControlled || speedMps > 0.2f) {
+            bi.SetPositionAndRotation(
+                id,
+                JPH::RVec3(v.position.x, v.position.y + impl_->vehicleHalfHeights[i], v.position.z),
+                JPH::Quat::sRotation(JPH::Vec3::sAxisY(), v.yawRad),
+                JPH::EActivation::Activate);
+            bi.SetLinearVelocity(id, JPH::Vec3(v.velocity.x, 0.0f, v.velocity.z));
+        }
+    }
+
+    const float clampedDt = std::clamp(dt, 0.001f, 0.033f);
+    impl_->physicsSystem.Update(clampedDt, 1, impl_->tempAllocator.get(), impl_->jobSystem.get());
+
+    const int activeIdx = game.player().activeVehicleIndex;
+    for (size_t i = 0; i < count; ++i) {
+        const JPH::BodyID id = impl_->vehicleBodies[i];
+        if (id.IsInvalid()) continue;
+        VehicleInstance& v = vehicles[i];
+
+        const JPH::RVec3 pos = bi.GetCenterOfMassPosition(id);
+        const JPH::Vec3 vel = bi.GetLinearVelocity(id);
+        const float dx = vel.GetX() - intendedVel[i].x;
+        const float dz = vel.GetZ() - intendedVel[i].z;
+        const float impulse = std::hypot(dx, dz);
+
+        if (impulse > 2.2f) {
+            v.position.x = static_cast<float>(pos.GetX());
+            v.position.z = static_cast<float>(pos.GetZ());
+            v.velocity.x = vel.GetX();
+            v.velocity.z = vel.GetZ();
+            v.speedKmh = std::hypot(vel.GetX(), vel.GetZ()) * 3.6f;
+            if (impulse > 4.5f) {
+                v.health = std::max(10.0f, v.health - impulse * 1.4f);
+            }
+            if (static_cast<int>(i) == activeIdx) {
+                game.playerMutable().position.x = v.position.x;
+                game.playerMutable().position.z = v.position.z;
+            }
+        }
+    }
+}
+
+void JoltPhysicsWorld::shutdown() {
+    if (!impl_ || !impl_->initialized) return;
+    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+    for (JPH::BodyID id : impl_->vehicleBodies) {
+        if (!id.IsInvalid()) {
+            bi.RemoveBody(id);
+            bi.DestroyBody(id);
+        }
+    }
+    for (JPH::BodyID id : impl_->staticBodies) {
+        if (!id.IsInvalid()) {
+            bi.RemoveBody(id);
+            bi.DestroyBody(id);
+        }
+    }
+    impl_->vehicleBodies.clear();
+    impl_->staticBodies.clear();
+    impl_->vehicleHalfHeights.clear();
+    impl_->jobSystem.reset();
+    impl_->tempAllocator.reset();
+    JPH::UnregisterTypes();
+    delete JPH::Factory::sInstance;
+    JPH::Factory::sInstance = nullptr;
+    impl_->initialized = false;
+}
+
+} // namespace driveverse
+
+#else
+
+namespace driveverse {
+struct JoltPhysicsWorld::Impl { bool initialized = false; };
+JoltPhysicsWorld::JoltPhysicsWorld() : impl_(std::make_unique<Impl>()) {}
+JoltPhysicsWorld::~JoltPhysicsWorld() = default;
+bool JoltPhysicsWorld::isInitialized() const { return false; }
+void JoltPhysicsWorld::initialize(const DriveVerseGame&) {}
+void JoltPhysicsWorld::step(DriveVerseGame&, float) {}
+void JoltPhysicsWorld::shutdown() {}
+} // namespace driveverse
+
+#endif
