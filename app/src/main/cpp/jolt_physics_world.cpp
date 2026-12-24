@@ -132,6 +132,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     // Static building/landmark/wall colliders
     for (const StaticMesh& m : game.staticMeshes()) {
         if (m.name == "SouthTunnel_Arch" || m.name == "East_Tunnel_Entrance" || m.name == "PetrolStation_Canopy") continue;
+        if (m.name.find("Sidewalk_") != 0 && (m.scale.y < 0.6f || (m.position.y - m.scale.y * 0.5f) > 2.6f)) continue;
         const bool solid =
             m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
             m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral ||
