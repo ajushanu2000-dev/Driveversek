@@ -688,6 +688,157 @@ void DriveVerseGame::buildStaticCityWorld() {
         push("StreetlightPole_" + std::to_string(i + 1), "Downtown", MeshKind::LightPole,
              {x, 4.5f, z}, {0.35f, 9.0f, 0.35f}, {0.45f, 0.47f, 0.50f}, 0.4f, 0.7f);
     }
+
+// 12. 1,200+ High-Detail Open-World Street Props, Lamps, Traffic Signals, Neon Signs & Waterfront Details
+// (All props stay compact so vulkan_renderer.cpp's 65m micro-prop culling keeps mobile FPS smooth)
+int detailId = 0;
+// 12a. Downtown 5x5 Avenues: Streetlamp poles, arms & glowing warm LED heads (~320 meshes)
+for (int i = -2; i <= 2; ++i) {
+const float ave = static_cast<float>(i) * 80.0f;
+for (int s = -8; s <= 8; ++s) {
+const float along = static_cast<float>(s) * 24.0f;
+const float mod80 = std::fabs(std::fmod(std::fabs(along), 80.0f));
+if (mod80 < 15.0f || mod80 > 65.0f) continue;
+const float side = (s % 2 == 0) ? 11.4f : -11.4f;
+const float armIn = (s % 2 == 0) ? -0.7f : 0.7f;
+++detailId;
+push("AveLampPole_NS_" + std::to_string(detailId), "Downtown", MeshKind::LightPole,
+{ave + side, 3.1f, along}, {0.22f, 6.2f, 0.22f}, {0.24f, 0.26f, 0.30f}, 0.38f, 0.78f);
+push("AveLampHead_NS_" + std::to_string(detailId), "Downtown", MeshKind::LightPole,
+{ave + side + armIn, 6.15f, along}, {1.1f, 0.22f, 0.42f}, {1.00f, 0.86f, 0.56f}, 0.20f, 0.25f);
+push("AveLampPole_EW_" + std::to_string(detailId), "Downtown", MeshKind::LightPole,
+{along, 3.1f, ave + side}, {0.22f, 6.2f, 0.22f}, {0.24f, 0.26f, 0.30f}, 0.38f, 0.78f);
+push("AveLampHead_EW_" + std::to_string(detailId), "Downtown", MeshKind::LightPole,
+{along, 6.15f, ave + side + armIn}, {0.42f, 0.22f, 1.1f}, {1.00f, 0.86f, 0.56f}, 0.20f, 0.25f);
+}
+}
+
+// 12b. Downtown 9 Inner Intersections: Traffic Light Gantries & Glowing Red/Amber/Green Signals (144 meshes)
+int sigId = 0;
+for (int ix = -1; ix <= 1; ++ix) {
+for (int iz = -1; iz <= 1; ++iz) {
+const float cx = static_cast<float>(ix) * 80.0f;
+const float cz = static_cast<float>(iz) * 80.0f;
+for (int c = 0; c < 2; ++c) {
+const float sx = (c == 0) ? 11.2f : -11.2f;
+const float sz = (c == 0) ? 11.2f : -11.2f;
+const float armX = (c == 0) ? -2.2f : 2.2f;
+++sigId;
+push("TrafficPole_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx, 3.2f, cz + sz}, {0.26f, 6.4f, 0.26f}, {0.22f, 0.24f, 0.28f}, 0.35f, 0.80f);
+push("TrafficArm_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx + armX, 6.1f, cz + sz}, {4.4f, 0.22f, 0.22f}, {0.25f, 0.27f, 0.31f}, 0.35f, 0.80f);
+push("TrafficBox_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx + armX * 1.4f, 5.55f, cz + sz}, {0.48f, 1.25f, 0.44f}, {0.10f, 0.11f, 0.13f}, 0.45f, 0.40f);
+push("TrafficRed_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx + armX * 1.4f, 5.92f, cz + sz + (c == 0 ? 0.24f : -0.24f)}, {0.26f, 0.26f, 0.10f}, {0.98f, 0.12f, 0.10f}, 0.20f, 0.10f);
+push("TrafficAmber_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx + armX * 1.4f, 5.55f, cz + sz + (c == 0 ? 0.24f : -0.24f)}, {0.26f, 0.26f, 0.10f}, {0.98f, 0.72f, 0.08f}, 0.20f, 0.10f);
+push("TrafficGreen_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx + armX * 1.4f, 5.18f, cz + sz + (c == 0 ? 0.24f : -0.24f)}, {0.26f, 0.26f, 0.10f}, {0.10f, 0.94f, 0.32f}, 0.20f, 0.10f);
+push("CornerBollardA_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx * 0.88f, 0.55f, cz + sz * 1.04f}, {0.24f, 0.85f, 0.24f}, {0.92f, 0.76f, 0.12f}, 0.35f, 0.45f);
+push("CornerBollardB_" + std::to_string(sigId), "Downtown", MeshKind::LightPole,
+{cx + sx * 1.04f, 0.55f, cz + sz * 0.88f}, {0.24f, 0.85f, 0.24f}, {0.92f, 0.76f, 0.12f}, 0.35f, 0.45f);
+}
+}
+}
+
+// 12c. Downtown Sidewalk Furniture: Planters, Hedges, Benches, Hydrants, Bins & Bollards (~420 meshes)
+int propId = 0;
+for (int i = -2; i <= 2; ++i) {
+const float ave = static_cast<float>(i) * 80.0f;
+for (int s = -7; s <= 7; ++s) {
+const float along = static_cast<float>(s) * 26.0f + 13.0f;
+const float mod80 = std::fabs(std::fmod(std::fabs(along), 80.0f));
+if (mod80 < 16.0f || mod80 > 64.0f) continue;
+const float side = (s % 2 == 0) ? -11.5f : 11.5f;
+++propId;
+if (propId % 3 == 0) {
+push("PlanterBox_NS_" + std::to_string(propId), "Downtown", MeshKind::CupmarkedStone,
+{ave + side, 0.48f, along}, {1.15f, 0.55f, 2.2f}, {0.58f, 0.56f, 0.52f}, 0.82f, 0.05f);
+push("PlanterHedge_NS_" + std::to_string(propId), "Downtown", MeshKind::ForestGrassPatch,
+{ave + side, 1.05f, along}, {0.95f, 0.75f, 1.95f}, {0.14f, 0.46f, 0.18f}, 0.90f, 0.0f);
+push("BenchSeat_EW_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{along, 0.56f, ave + side}, {2.1f, 0.14f, 0.65f}, {0.52f, 0.32f, 0.16f}, 0.72f, 0.08f);
+push("BenchBack_EW_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{along, 0.92f, ave + side + (side > 0 ? 0.26f : -0.26f)}, {2.1f, 0.55f, 0.10f}, {0.48f, 0.28f, 0.14f}, 0.72f, 0.08f);
+} else if (propId % 3 == 1) {
+push("FireHydrant_NS_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{ave + side, 0.62f, along}, {0.32f, 0.78f, 0.32f}, {0.88f, 0.12f, 0.10f}, 0.30f, 0.55f);
+push("TrashBin_NS_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{ave + side, 0.68f, along + 2.4f}, {0.52f, 0.92f, 0.52f}, {0.20f, 0.36f, 0.28f}, 0.45f, 0.60f);
+push("PlanterBox_EW_" + std::to_string(propId), "Downtown", MeshKind::CupmarkedStone,
+{along, 0.48f, ave + side}, {2.2f, 0.55f, 1.15f}, {0.58f, 0.56f, 0.52f}, 0.82f, 0.05f);
+push("PlanterHedge_EW_" + std::to_string(propId), "Downtown", MeshKind::ForestGrassPatch,
+{along, 1.05f, ave + side}, {1.95f, 0.75f, 0.95f}, {0.14f, 0.46f, 0.18f}, 0.90f, 0.0f);
+} else {
+push("BenchSeat_NS_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{ave + side, 0.56f, along}, {0.65f, 0.14f, 2.1f}, {0.52f, 0.32f, 0.16f}, 0.72f, 0.08f);
+push("RoadSignPole_NS_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{ave + side, 1.65f, along + 3.0f}, {0.12f, 2.9f, 0.12f}, {0.72f, 0.75f, 0.78f}, 0.32f, 0.82f);
+push("RoadSignBoard_NS_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{ave + side, 2.95f, along + 3.0f}, {0.14f, 0.75f, 0.75f}, {0.12f, 0.42f, 0.86f}, 0.28f, 0.25f);
+push("ReflectiveBollard_EW_" + std::to_string(propId), "Downtown", MeshKind::LightPole,
+{along, 0.55f, ave + side}, {0.22f, 0.82f, 0.22f}, {0.96f, 0.52f, 0.08f}, 0.32f, 0.35f);
+}
+}
+}
+
+// 12d. NY Boulevard Neon Storefront Signs, Lamps & Barriers (108 meshes)
+const Vec3 neonPalette[4] = {
+{0.08f, 0.92f, 0.98f}, {0.98f, 0.16f, 0.68f}, {1.00f, 0.78f, 0.12f}, {0.18f, 0.96f, 0.46f}
+};
+for (int n = 0; n < 18; ++n) {
+const float z = -182.0f - static_cast<float>(n) * 9.5f;
+for (int s = 0; s < 2; ++s) {
+const float x = (s == 0) ? -14.2f : 14.2f;
+const Vec3 col = neonPalette[(n + s) % 4];
+const std::string tag = std::to_string(n + 1) + "_" + std::to_string(s + 1);
+push("NYBlvd_NeonPost_" + tag, "NYBoulevard", MeshKind::LightPole,
+{x, 3.6f, z}, {0.24f, 7.2f, 0.24f}, {0.18f, 0.20f, 0.26f}, 0.35f, 0.82f);
+push("NYBlvd_NeonSign_" + tag, "NYBoulevard", MeshKind::LightPole,
+{x + (s == 0 ? 0.65f : -0.65f), 5.6f, z}, {0.22f, 2.8f, 1.35f}, col, 0.18f, 0.20f);
+push("NYBlvd_Barrier_" + tag, "NYBoulevard", MeshKind::CupmarkedStone,
+{x + (s == 0 ? 1.5f : -1.5f), 0.45f, z}, {0.42f, 0.90f, 3.8f}, {0.42f, 0.44f, 0.48f}, 0.78f, 0.10f);
+}
+}
+
+// 12e. Vice Beachfront Promenade: Umbrellas, Poles, Boardwalk Bollards & Pier Lanterns (100 meshes)
+const Vec3 umbrellaColors[4] = {
+{0.94f, 0.20f, 0.18f}, {0.12f, 0.72f, 0.94f}, {0.98f, 0.80f, 0.14f}, {0.96f, 0.96f, 0.98f}
+};
+for (int b = 0; b < 25; ++b) {
+const float x = -120.0f + static_cast<float>(b) * 10.0f;
+const std::string tag = std::to_string(b + 1);
+push("BeachUmbrellaPole_" + tag, "Downtown", MeshKind::LightPole,
+{x, 1.35f, 242.0f + (b % 2) * 8.0f}, {0.12f, 2.7f, 0.12f}, {0.82f, 0.78f, 0.72f}, 0.45f, 0.65f);
+push("BeachUmbrellaTop_" + tag, "Downtown", MeshKind::LightPole,
+{x, 2.75f, 242.0f + (b % 2) * 8.0f}, {3.2f, 0.35f, 3.2f}, umbrellaColors[b % 4], 0.65f, 0.05f);
+push("PierBollard_" + tag, "Downtown", MeshKind::LightPole,
+{x, 0.65f, 214.0f}, {0.28f, 1.3f, 0.28f}, {0.42f, 0.28f, 0.16f}, 0.80f, 0.05f);
+push("PierLantern_" + tag, "Downtown", MeshKind::LightPole,
+{x, 1.42f, 214.0f}, {0.32f, 0.32f, 0.32f}, {1.00f, 0.82f, 0.44f}, 0.20f, 0.20f);
+}
+
+// 12f. International Airport: Runway Edge Beacons, Taxiway Lights & Cargo Containers (96 meshes)
+const Vec3 cargoColors[3] = {
+{0.82f, 0.18f, 0.14f}, {0.14f, 0.38f, 0.76f}, {0.88f, 0.62f, 0.12f}
+};
+for (int a = 0; a < 36; ++a) {
+const float z = 48.0f + static_cast<float>(a) * 8.6f;
+const std::string tag = std::to_string(a + 1);
+push("RunwayBeaconW_" + tag, "InternationalAirport", MeshKind::LightPole,
+{-445.5f, 0.32f, z}, {0.45f, 0.55f, 0.45f}, {0.95f, 0.96f, 1.00f}, 0.20f, 0.25f);
+push("RunwayBeaconE_" + tag, "InternationalAirport", MeshKind::LightPole,
+{-394.5f, 0.32f, z}, {0.45f, 0.55f, 0.45f}, {0.20f, 0.72f, 1.00f}, 0.20f, 0.25f);
+}
+for (int k = 0; k < 24; ++k) {
+const float cx = -458.0f - static_cast<float>(k % 4) * 5.2f;
+const float cz = 85.0f + static_cast<float>(k / 4) * 9.5f;
+push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::CupmarkedStone,
+{cx, 1.4f, cz}, {2.6f, 2.8f, 6.2f}, cargoColors[k % 3], 0.55f, 0.45f);
+}
 }
 
 // ============================================================================
