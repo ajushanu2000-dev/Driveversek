@@ -413,6 +413,7 @@ if (static_cast<int>(i) == activeIdx) {
         }
     }
 }
+}
 
 void JoltPhysicsWorld::shutdown() {
     if (!impl_ || !impl_->initialized) return;
