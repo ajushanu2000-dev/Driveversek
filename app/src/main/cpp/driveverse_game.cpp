@@ -32,6 +32,7 @@ float worldGroundHeight(const Vec3& position) {
 bool isSolidWorldMesh(const StaticMesh& mesh) {
     if (mesh.collapseProgress > 0.70f) return false;
     if (mesh.scale.y < 0.6f) return false;
+    if (mesh.position.y - mesh.scale.y * 0.5f > 2.6f) return false;
     if (mesh.name == "SouthTunnel_Arch" || mesh.name == "East_Tunnel_Entrance" ||
         mesh.name == "PetrolStation_Canopy") return false;
     return mesh.kind == MeshKind::Building || mesh.kind == MeshKind::Landmark ||
