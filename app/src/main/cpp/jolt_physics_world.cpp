@@ -107,12 +107,12 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     }
     JPH::RegisterTypes();
 
-    impl_->tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(4 * 1024 * 1024);
+    impl_->tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(16 * 1024 * 1024);
     impl_->jobSystem = std::make_unique<JPH::JobSystemThreadPool>(
         JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 2);
 
     impl_->physicsSystem.Init(
-        2048, 0, 2048, 2048,
+        4096, 0, 8192, 8192,
         impl_->bpLayerInterface, impl_->objVsBpFilter, impl_->objLayerPairFilter);
     impl_->physicsSystem.SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
 
@@ -133,6 +133,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     for (const StaticMesh& m : game.staticMeshes()) {
         if (m.name == "SouthTunnel_Arch" || m.name == "East_Tunnel_Entrance" || m.name == "PetrolStation_Canopy") continue;
         if (m.name.find("Sidewalk_") != 0 && (m.scale.y < 0.6f || (m.position.y - m.scale.y * 0.5f) > 2.6f)) continue;
+        if (m.name.find("Sidewalk_") != 0 && (m.kind == MeshKind::LightPole || (m.scale.x < 1.8f && m.scale.z < 1.8f))) continue;
         const bool solid =
             m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
             m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral ||
@@ -272,12 +273,14 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
         if (id.IsInvalid()) continue;
         const VehicleInstance& v = vehicles[i];
         intendedVel[i] = v.velocity;
+        if (!std::isfinite(v.position.x) || !std::isfinite(v.position.z) || !std::isfinite(v.yawRad)) continue;
+        const bool moving = v.isPlayerControlled || std::hypot(v.velocity.x, v.velocity.z) > 0.25f;
 
         bi.SetPositionAndRotation(
             id,
             JPH::RVec3(v.position.x, v.position.y + impl_->vehicleHalfHeights[i], v.position.z),
             JPH::Quat::sRotation(JPH::Vec3::sAxisY(), v.yawRad),
-            JPH::EActivation::Activate);
+            moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
         bi.SetLinearVelocity(id, JPH::Vec3(v.velocity.x, 0.0f, v.velocity.z));
     }
     const int activeIdx = game.player().activeVehicleIndex;
@@ -391,7 +394,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
                 game.playerMutable().position.x = v.position.x;
                 game.playerMutable().position.z = v.position.z;
             }
-        } if (static_cast<int>(i) == activeIdx && i < impl_->suspOffset.size()) { const float jerk = (v.speedKmh - impl_->prevSpeedKmh[i]) / std::max(clampedDt, 0.001f); const float roadBump = std::sin(v.position.x * 0.45f + v.position.z * 0.45f) * std::min(std::fabs(v.speedKmh) * 0.004f, 0.09f); const float accelImpulse = std::clamp(-jerk * 0.0012f, -0.10f, 0.10f); impl_->suspVel[i] += (accelImpulse + roadBump - 48.0f * impl_->suspOffset[i] - 9.5f * impl_->suspVel[i]) * clampedDt; impl_->suspOffset[i] = std::clamp(impl_->suspOffset[i] + impl_->suspVel[i] * clampedDt, -0.14f, 0.16f); const float baseGroundY = (i < impl_->vehicleHalfHeights.size()) ? impl_->vehicleHalfHeights[i] : 0.0f; v.position.y = baseGroundY + impl_->suspOffset[i]; impl_->prevSpeedKmh[i] = v.speedKmh; }
+        } if (static_cast<int>(i) == activeIdx && i < impl_->suspOffset.size()) { const float jerk = (v.speedKmh - impl_->prevSpeedKmh[i]) / std::max(clampedDt, 0.001f); const float roadBump = std::sin(v.position.x * 0.45f + v.position.z * 0.45f) * std::min(std::fabs(v.speedKmh) * 0.004f, 0.09f); const float accelImpulse = std::clamp(-jerk * 0.0012f, -0.10f, 0.10f); impl_->suspVel[i] += (accelImpulse + roadBump - 48.0f * impl_->suspOffset[i] - 9.5f * impl_->suspVel[i]) * clampedDt; impl_->suspOffset[i] = std::clamp(impl_->suspOffset[i] + impl_->suspVel[i] * clampedDt, -0.14f, 0.16f); const float baseGroundY = 0.0f; v.position.y = baseGroundY + impl_->suspOffset[i]; impl_->prevSpeedKmh[i] = v.speedKmh; }
     }
 
     if (activeIdx < 0 && !impl_->playerBody.IsInvalid()) {
