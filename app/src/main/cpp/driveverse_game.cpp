@@ -313,7 +313,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     auto push = [&](const std::string& name, const std::string& zone, MeshKind kind,
                     Vec3 pos, Vec3 scale, Vec3 color, float rough = 0.7f,
                     float metal = 0.05f, float wind = 0.0f, float yaw = 0.0f,
-                    const std::string& assetFile = "", bool  false) {
+                    const std::string& assetFile = "", bool assetModelInstance = false) {
         StaticMesh m;
         m.id = nextId++;
         m.name = name;
@@ -1849,7 +1849,7 @@ void DriveVerseGame::damageBuildingAtImpact(StaticMesh& building, const Vec3& im
     } else if (building.glassState != GlassState::Shattered && building.integrity < 55.0f) {
         building.glassState = GlassState::Shattered;
         generateVoronoiFracture(impactPos, DestructionMaterial::Glass,
-                                std::max(4, destructionConfig_.voronoiCellsPerImpact / 2),
+                                std::max(4u, destructionConfig_.voronoiCellsPerImpact / 2),
                                 clampf(impactSpeedKmh * 0.14f, 5.0f, 15.0f), false);
     }
 
@@ -1895,7 +1895,7 @@ void DriveVerseGame::stepDestructionAndDebris(float dt) {
                                    targetH * 0.85f,
                                    m.position.z + std::sin(a) * m.scale.z * 0.45f};
             generateVoronoiFracture(spawnPos, m.destructionMaterial,
-                                    std::max(3, destructionConfig_.voronoiCellsPerImpact / 3),
+                                    std::max(3u, destructionConfig_.voronoiCellsPerImpact / 3),
                                     6.5f, false);
         }
     }
