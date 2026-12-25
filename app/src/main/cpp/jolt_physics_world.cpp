@@ -88,7 +88,7 @@ struct JoltPhysicsWorld::Impl {
     std::vector<float> vehicleHalfHeights;
     JPH::BodyID playerBody; std::vector<float> suspOffset; std::vector<float> suspVel; std::vector<float> prevSpeedKmh;
     std::unique_ptr<JPH::CharacterVirtual> playerCharacter;
-    std::vector<JPH::BodyID> npcBodies;
+    std::vector<JPH::BodyID> npcBodies; std::vector<JPH::BodyID> debrisBodies; static constexpr size_t kMaxPooledDebrisBodies = 64;
     static constexpr float kHumanCapsuleHalfHeight = 0.55f;
     static constexpr float kHumanCapsuleRadius = 0.34f;
     static constexpr float kHumanCenterYOffset = 0.89f;
@@ -255,7 +255,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         bcs.mMassPropertiesOverride.mMass = 70.0f;
         impl_->npcBodies.push_back(bi.CreateAndAddBody(bcs, JPH::EActivation::Activate));
     }
-
+    impl_->debrisBodies.reserve(Impl::kMaxPooledDebrisBodies); JPH::BoxShapeSettings debrisShape(JPH::Vec3(0.42f, 0.32f, 0.42f)); JPH::ShapeRefC sharedDebrisShape = debrisShape.Create().Get(); for (size_t i = 0; i < Impl::kMaxPooledDebrisBodies; ++i) { JPH::BodyCreationSettings bcs(sharedDebrisShape, JPH::RVec3(0.0, -500.0, 0.0), JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, Layers::MOVING); bcs.mFriction = 0.72f; bcs.mRestitution = 0.25f; bcs.mLinearDamping = 0.25f; bcs.mAngularDamping = 0.45f; bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia; bcs.mMassPropertiesOverride.mMass = 25.0f; impl_->debrisBodies.push_back(bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate)); }
     impl_->physicsSystem.OptimizeBroadPhase();
     impl_->initialized = true;
 }
@@ -318,7 +318,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             id,
             JPH::Vec3(std::sin(npc.yawRad) * npc.walkSpeed, 0.0f, std::cos(npc.yawRad) * npc.walkSpeed));
     }
-
+    for (auto& d : game.debrisMutable()) { if (!d.isDust && !d.joltSpawned && !d.sleeping && d.joltPoolSlot >= 0 && static_cast<size_t>(d.joltPoolSlot) < impl_->debrisBodies.size()) { if (!std::isfinite(d.position.x)) continue; const JPH::BodyID id = impl_->debrisBodies[static_cast<size_t>(d.joltPoolSlot)]; if (id.IsInvalid()) continue; bi.SetPositionAndRotation(id, JPH::RVec3(d.position.x, d.position.y, d.position.z), JPH::Quat::sIdentity(), JPH::EActivation::Activate); bi.SetLinearVelocity(id, JPH::Vec3(d.velocity.x, d.velocity.y, d.velocity.z)); bi.SetAngularVelocity(id, JPH::Vec3(0.0f, d.spinRate, 0.0f)); d.joltSpawned = true; } }
     const float clampedDt = std::clamp(dt, 0.001f, 0.033f);
     impl_->physicsSystem.Update(clampedDt, 1, impl_->tempAllocator.get(), impl_->jobSystem.get());
 
@@ -431,7 +431,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             npc.position.x = static_cast<float>(pos.GetX());
             npc.position.z = static_cast<float>(pos.GetZ());
         }
-    }
+    } for (auto& d : game.debrisMutable()) { if (d.joltSpawned && d.joltPoolSlot >= 0 && static_cast<size_t>(d.joltPoolSlot) < impl_->debrisBodies.size()) { const JPH::BodyID id = impl_->debrisBodies[static_cast<size_t>(d.joltPoolSlot)]; if (id.IsInvalid()) continue; if (d.sleeping || d.age >= d.lifetime - 0.1f) { bi.DeactivateBody(id); continue; } const JPH::RVec3 pos = bi.GetCenterOfMassPosition(id); const JPH::Vec3 vel = bi.GetLinearVelocity(id); d.position.x = static_cast<float>(pos.GetX()); d.position.y = static_cast<float>(pos.GetY()); d.position.z = static_cast<float>(pos.GetZ()); d.velocity.x = vel.GetX(); d.velocity.y = vel.GetY(); d.velocity.z = vel.GetZ(); if (std::hypot(vel.GetX(), vel.GetY(), vel.GetZ()) < game.destructionConfig().sleepSpeedThreshold && d.position.y < d.scale.y + 0.5f) { d.sleepTimer += clampedDt; if (d.sleepTimer >= 0.6f) { d.sleeping = true; bi.DeactivateBody(id); } } } }
 }
 
 void JoltPhysicsWorld::shutdown() {
@@ -460,7 +460,7 @@ void JoltPhysicsWorld::shutdown() {
             bi.DestroyBody(id);
         }
     }
-    impl_->npcBodies.clear();
+    impl_->npcBodies.clear(); for (JPH::BodyID id : impl_->debrisBodies) { if (!id.IsInvalid()) { bi.RemoveBody(id); bi.DestroyBody(id); } } impl_->debrisBodies.clear();
     impl_->vehicleBodies.clear();
     impl_->staticBodies.clear();
     impl_->vehicleHalfHeights.clear();
