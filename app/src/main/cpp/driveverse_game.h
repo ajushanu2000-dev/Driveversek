@@ -93,6 +93,29 @@ struct GraphicsQualityConfig {
     bool atmosphericFogEnabled = true;
 };
 
+enum class DestructionMaterial : uint8_t {
+    Concrete = 0,
+    Glass = 1,
+    Wood = 2,
+    Stone = 3
+};
+
+enum class GlassState : uint8_t {
+    Intact = 0,
+    Cracked = 1,
+    Shattered = 2
+};
+
+struct DestructionQualityConfig {
+    GraphicsPreset preset = GraphicsPreset::High;
+    uint32_t maxPhysicsDebris = 48;
+    uint32_t maxDustParticles = 72;
+    uint32_t voronoiCellsPerImpact = 14;
+    float physicsLodDistance = 85.0f;
+    float sleepSpeedThreshold = 0.28f;
+    bool gpuDustEnabled = true;
+};
+
 enum class MaterialType4K : uint8_t {
     Asphalt4K = 0,
     GlassSkyscraper4K = 1,
@@ -161,6 +184,10 @@ struct StaticMesh {
     bool collapsing = false;
     float collapseProgress = 0.0f;
     float originalHeight = 0.0f;
+    DestructionMaterial destructionMaterial = DestructionMaterial::Concrete;
+    GlassState glassState = GlassState::Intact;
+    float crackLevel = 0.0f;
+    std::array<float, 3> structuralTiers{{100.0f, 100.0f, 100.0f}};
 };
 
 struct DebrisChunk {
@@ -174,6 +201,14 @@ struct DebrisChunk {
     float lifetime = 9.0f;
     bool isDust = false;
     bool isGlass = false;
+    DestructionMaterial material = DestructionMaterial::Concrete;
+    float roughness = 0.90f;
+    float metallic = 0.05f;
+    float massKg = 25.0f;
+    int joltPoolSlot = -1;
+    bool joltSpawned = false;
+    bool sleeping = false;
+    float sleepTimer = 0.0f;
 };
 
 struct PointLight {
@@ -595,6 +630,13 @@ public:
 
     void setGraphicsPreset(GraphicsPreset preset);
     const GraphicsQualityConfig& graphicsConfig() const { return graphics_; }
+    void setDestructionQuality(GraphicsPreset preset);
+    const DestructionQualityConfig& destructionConfig() const { return destructionConfig_; }
+    const std::vector<DebrisChunk>& debris() const { return debris_; }
+    std::vector<DebrisChunk>& debrisMutable() { return debris_; }
+    void generateVoronoiFracture(const Vec3& impactPos, DestructionMaterial material,
+                                 int cellCount, float blastSpeed, bool heavyCollapse);
+    void triggerImpactDamageOnMesh(size_t meshIndex, const Vec3& impactPos, float impactSpeedKmh);
 
     void buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const;
     void computeCameraMatrices(float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const;
@@ -669,6 +711,8 @@ private:
     BankLoanState economy_;
     PlayerState player_;
     GraphicsQualityConfig graphics_;
+    DestructionQualityConfig destructionConfig_;
+    uint32_t nextDebrisPoolCursor_ = 0;
     Vec3 chaseCameraPosition_;
     bool chaseCameraInitialized_ = false;
 
