@@ -2014,9 +2014,10 @@ for (int ri = 0; ri < 96; ++ri) {
         float hz = std::fmod(std::sin(static_cast<float>(ri) * 78.233f + 4.7f) * 24634.6345f, 1.0f); if (hz < 0.0f) hz += 1.0f;
         float hy = std::fmod(std::sin(static_cast<float>(ri) * 39.425f + 7.1f) * 19531.3125f, 1.0f); if (hy < 0.0f) hy += 1.0f;
         float rx = camPos.x + (hx - 0.5f) * 52.0f; float rz = camPos.z + (hz - 0.5f) * 52.0f; float ry = 24.0f - std::fmod(hy * 24.0f + elapsedTime * 24.0f, 24.0f); if (ry < 0.0f) ry += 24.0f;
-// Grounded 3D Contact Shadow Pads under Lucia & nearby vehicles
     {        PushConstants3D rpc{}; Vec3 rpos{rx, ry, rz}; rpc.mvp = vp * Mat4::translateRotateScale(rpos, 0.0f, {0.022f, 1.45f, 0.022f}); rpc.worldPosYaw[0] = rpos.x; rpc.worldPosYaw[1] = rpos.y; rpc.worldPosYaw[2] = rpos.z; rpc.albedoRoughness[0] = 0.76f; rpc.albedoRoughness[1] = 0.86f; rpc.albedoRoughness[2] = 0.96f; rpc.albedoRoughness[3] = 0.15f; rpc.metallicEmissiveWindTime[1] = 0.65f; rpc.metallicEmissiveWindTime[3] = elapsedTime; rpc.camXZSunMat[0] = camPos.x; rpc.camXZSunMat[1] = camPos.z; rpc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f); vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants3D), &rpc); vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); }
-        auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
+}
+        // Grounded 3D Contact Shadow Pads under Lucia & nearby vehicles
+auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             PushConstants3D spc{};
             spc.mvp = vp * Mat4::translateRotateScale({pos.x, 0.03f, pos.z}, yaw, size);
             spc.worldPosYaw[0] = pos.x;
@@ -2042,7 +2043,6 @@ for (int ri = 0; ri < 96; ++ri) {
             if (!isSphereVisible(frustum, vehicle.position, camPos, length(spec.dimensions) * 0.5f)) continue;
             drawShadowPad(vehicle.position, vehicle.yawRad, {spec.dimensions.x * 0.92f, 0.02f, spec.dimensions.z * 0.92f});
         }
-    }
     VkBuffer lastVb = VK_NULL_HANDLE;
     VkBuffer lastIb = VK_NULL_HANDLE;
     VkDescriptorSet lastDs = VK_NULL_HANDLE;
