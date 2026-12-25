@@ -313,7 +313,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     auto push = [&](const std::string& name, const std::string& zone, MeshKind kind,
                     Vec3 pos, Vec3 scale, Vec3 color, float rough = 0.7f,
                     float metal = 0.05f, float wind = 0.0f, float yaw = 0.0f,
-                    const std::string& assetFile = "", bool assetModelInstance = false) {
+                    const std::string& assetFile = "", bool  false) {
         StaticMesh m;
         m.id = nextId++;
         m.name = name;
@@ -369,6 +369,13 @@ void DriveVerseGame::buildStaticCityWorld() {
         m.windStrength = wind;
         m.assetFile = assetFile;
         m.assetModelInstance = assetModelInstance;
+        if (kind == MeshKind::Cathedral || kind == MeshKind::CupmarkedStone) {
+            m.destructionMaterial = DestructionMaterial::Stone;
+        } else if (kind == MeshKind::ForestTree || name == "Main_Town_Diner" || name == "City_Market_Shops") {
+            m.destructionMaterial = DestructionMaterial::Wood;
+        } else {
+            m.destructionMaterial = DestructionMaterial::Concrete;
+        }
         staticMeshes_.push_back(m);
     };
 
@@ -379,7 +386,7 @@ void DriveVerseGame::buildStaticCityWorld() {
          {0.0f, -0.10f, 320.0f}, {360.0f, 0.12f, 150.0f},
          {0.78f, 0.61f, 0.34f}, 0.94f, 0.0f);
     push("Central_Park_Green", "Downtown", MeshKind::ForestGrassPatch,
-         {0.0f, -0.025f, 0.0f}, {40.0f, 0.05f, 40.0f},
+         {0.0f, -0.045f, 0.0f}, {40.0f, 0.05f, 40.0f},
          {0.12f, 0.34f, 0.14f}, 0.92f, 0.0f);
 
     // 1. Wet 5x5 City Avenues with raised curbs, puddles, and dashed lane markings.
@@ -437,6 +444,17 @@ void DriveVerseGame::buildStaticCityWorld() {
                      {along, 0.052f, coord + lane}, {25.0f, 0.012f, 1.5f},
                      {0.14f, 0.28f, 0.42f}, 0.04f, 0.65f);
             }
+        }
+    }
+
+    const float plazaCenters[4] = {-120.0f, -40.0f, 40.0f, 120.0f};
+    for (int px = 0; px < 4; ++px) {
+        for (int pz = 0; pz < 4; ++pz) {
+            if (px == 2 && pz == 1) continue;
+            push("CityBlockPlaza_" + std::to_string(px) + "_" + std::to_string(pz),
+                 "Downtown", MeshKind::Road,
+                 {plazaCenters[px], 0.04f, plazaCenters[pz]}, {54.0f, 0.08f, 54.0f},
+                 {0.34f, 0.36f, 0.40f}, 0.80f, 0.04f);
         }
     }
 
@@ -1658,54 +1676,188 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
     }
 }
 
+void DriveVerseGame::generateVoronoiFracture(const Vec3& impactPos, DestructionMaterial material, int cellCount, float blastSpeed, bool heavyCollapse) {
+    if (cellCount <= 0) return;
+    std::vector<Vec3> seeds;
+    seeds.reserve(static_cast<size_t>(cellCount));
+    const float spreadXZ = heavyCollapse ? 6.5f : 2.6f;
+    const float spreadY = heavyCollapse ? 9.5f : 3.8f;
+    for (int i = 0; i < cellCount; ++i) {
+        const float angle = nextRand01() * 6.283185f;
+        const float r = spreadXZ * std::sqrt(nextRand01());
+        const float yOff = (nextRand01() - 0.15f) * spreadY;
+        seeds.push_back({impactPos.x + std::cos(angle) * r,
+                         std::max(0.4f, impactPos.y + yOff),
+                         impactPos.z + std::sin(angle) * r});
+    }
+
+    auto evictOldest = [&](bool dustOnly, size_t maxCount) {
+        size_t count = 0;
+        for (const DebrisChunk& c : debris_) {
+            if (c.isDust == dustOnly) ++count;
+        }
+        while (count >= maxCount) {
+            bool removed = false;
+            for (size_t idx = 0; idx < debris_.size(); ++idx) {
+                if (debris_[idx].isDust == dustOnly) {
+                    debris_.erase(debris_.begin() + static_cast<std::ptrdiff_t>(idx));
+                    --count;
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed) break;
+        }
+    };
+
+    const uint32_t maxSolid = std::max(1u, destructionConfig_.maxPhysicsDebris);
+    const uint32_t maxDust = std::max(1u, destructionConfig_.maxDustParticles);
+    const float lodDist = destructionConfig_.physicsLodDistance;
+
+    for (int i = 0; i < cellCount; ++i) {
+        evictOldest(false, maxSolid);
+        const Vec3& site = seeds[static_cast<size_t>(i)];
+        float nearestDist = heavyCollapse ? 2.4f : 1.35f;
+        for (int j = 0; j < cellCount; ++j) {
+            if (i == j) continue;
+            const Vec3& other = seeds[static_cast<size_t>(j)];
+            const float dx = site.x - other.x;
+            const float dy = site.y - other.y;
+            const float dz = site.z - other.z;
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist < nearestDist) nearestDist = dist;
+        }
+        const float cellSize = clampf(nearestDist * 0.65f, 0.35f, heavyCollapse ? 1.85f : 1.25f);
+
+        DebrisChunk d{};
+        d.position = site;
+        Vec3 dir = {site.x - impactPos.x, 0.6f + nextRand01() * 0.9f, site.z - impactPos.z};
+        const float dirLen = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        if (dirLen > 0.001f) {
+            dir = dir * (1.0f / dirLen);
+        } else {
+            const float a = nextRand01() * 6.283185f;
+            dir = {std::cos(a), 0.7f, std::sin(a)};
+        }
+        const float spd = blastSpeed * (0.5f + nextRand01() * 0.85f);
+        d.velocity = dir * spd;
+        d.velocity.y += heavyCollapse ? 3.5f : 2.0f;
+        d.yawRad = nextRand01() * 6.283185f;
+        d.spinRate = (nextRand01() - 0.5f) * 10.0f;
+        d.material = material;
+        d.isDust = false;
+        d.isGlass = false;
+        d.lifetime = heavyCollapse ? (9.5f + nextRand01() * 3.5f) : (8.0f + nextRand01() * 3.0f);
+
+        switch (material) {
+            case DestructionMaterial::Concrete:
+                d.scale = {cellSize, cellSize * 0.65f, cellSize * 0.85f};
+                d.roughness = 0.92f;
+                d.metallic = 0.05f;
+                d.massKg = 32.0f;
+                d.albedo = {0.42f + nextRand01() * 0.14f, 0.43f + nextRand01() * 0.14f, 0.46f + nextRand01() * 0.12f};
+                break;
+            case DestructionMaterial::Glass:
+                d.scale = {cellSize * 0.9f, 0.09f, cellSize * 0.8f};
+                d.isGlass = true;
+                d.roughness = 0.08f;
+                d.metallic = 0.78f;
+                d.massKg = 4.5f;
+                d.albedo = {0.62f, 0.88f, 0.98f};
+                break;
+            case DestructionMaterial::Wood:
+                d.scale = {cellSize * 0.28f, cellSize * 0.24f, cellSize * 1.65f};
+                d.roughness = 0.84f;
+                d.metallic = 0.02f;
+                d.massKg = 11.0f;
+                d.albedo = {0.50f + nextRand01() * 0.12f, 0.34f + nextRand01() * 0.08f, 0.20f + nextRand01() * 0.06f};
+                break;
+            case DestructionMaterial::Stone:
+                d.scale = {cellSize * 1.1f, cellSize * 0.85f, cellSize * 0.95f};
+                d.roughness = 0.95f;
+                d.metallic = 0.04f;
+                d.massKg = 55.0f;
+                d.albedo = {0.36f + nextRand01() * 0.10f, 0.35f + nextRand01() * 0.10f, 0.34f + nextRand01() * 0.10f};
+                break;
+        }
+
+        const float px = d.position.x - player_.position.x;
+        const float py = d.position.y - player_.position.y;
+        const float pz = d.position.z - player_.position.z;
+        const float distToPlayer = std::sqrt(px * px + py * py + pz * pz);
+        if (distToPlayer <= lodDist) {
+            d.joltPoolSlot = static_cast<int>(nextDebrisPoolCursor_++ % maxSolid);
+        } else {
+            d.joltPoolSlot = -1;
+            d.sleeping = true;
+        }
+        debris_.push_back(d);
+    }
+
+    if (destructionConfig_.gpuDustEnabled && (material == DestructionMaterial::Concrete || material == DestructionMaterial::Stone)) {
+        const int dustCount = 3 + static_cast<int>(nextRand01() * 4.0f);
+        for (int k = 0; k < dustCount; ++k) {
+            evictOldest(true, maxDust);
+            DebrisChunk dust{};
+            const float a = nextRand01() * 6.283185f;
+            const float r = (heavyCollapse ? 5.0f : 2.0f) * nextRand01();
+            dust.position = {impactPos.x + std::cos(a) * r,
+                             std::max(0.5f, impactPos.y + nextRand01() * (heavyCollapse ? 5.0f : 2.5f)),
+                             impactPos.z + std::sin(a) * r};
+            dust.velocity = {std::cos(a) * (1.2f + nextRand01() * 2.2f),
+                             2.2f + nextRand01() * 2.8f,
+                             std::sin(a) * (1.2f + nextRand01() * 2.2f)};
+            const float s = (heavyCollapse ? 2.8f : 1.6f) + nextRand01() * 2.0f;
+            dust.scale = {s, s, s};
+            dust.albedo = {0.72f, 0.68f, 0.62f};
+            dust.roughness = 1.0f;
+            dust.metallic = 0.0f;
+            dust.isDust = true;
+            dust.lifetime = 3.2f + nextRand01() * 1.8f;
+            debris_.push_back(dust);
+        }
+    }
+}
+
+void DriveVerseGame::triggerImpactDamageOnMesh(size_t meshIndex, const Vec3& impactPos, float impactSpeedKmh) {
+    if (meshIndex >= staticMeshes_.size()) return;
+    damageBuildingAtImpact(staticMeshes_[meshIndex], impactPos, impactSpeedKmh);
+}
+
 void DriveVerseGame::damageBuildingAtImpact(StaticMesh& building, const Vec3& impactPos,
                                             float impactSpeedKmh) {
     if (building.originalHeight <= 0.01f) building.originalHeight = building.scale.y;
     const float dmg = clampf(impactSpeedKmh * 0.72f, 18.0f, 85.0f);
-    building.integrity = std::max(0.0f, building.integrity - dmg);
-    building.albedo = building.albedo * 0.88f;
 
-    auto spawnBurst = [&](const Vec3& center, int count, float blastSpeed, bool heavyCollapse) {
-        constexpr size_t kMaxDebris = 120u;
-        for (int k = 0; k < count; ++k) {
-            if (debris_.size() >= kMaxDebris) debris_.erase(debris_.begin());
-            DebrisChunk d{};
-            const float angle = nextRand01() * 6.283185f;
-            const float rad = (heavyCollapse ? 8.0f : 2.5f) * nextRand01();
-            d.position = {center.x + std::cos(angle) * rad,
-                          std::max(0.6f, center.y + nextRand01() * (heavyCollapse ? 10.0f : 4.5f)),
-                          center.z + std::sin(angle) * rad};
-            const float spd = blastSpeed * (0.45f + nextRand01() * 0.95f);
-            d.velocity = {std::cos(angle) * spd,
-                          (heavyCollapse ? 5.5f : 3.2f) + nextRand01() * blastSpeed * 0.65f,
-                          std::sin(angle) * spd};
-            d.yawRad = angle;
-            d.spinRate = (nextRand01() - 0.5f) * 9.0f;
-            d.isDust = (k % 4 == 0);
-            d.isGlass = (!d.isDust && k % 3 == 0);
-            if (d.isDust) {
-                const float s = (heavyCollapse ? 2.4f : 1.4f) + nextRand01() * 1.8f;
-                d.scale = {s, s, s};
-                d.albedo = {0.68f, 0.64f, 0.58f};
-                d.velocity.y = 2.0f + nextRand01() * 3.0f;
-                d.lifetime = 3.8f + nextRand01() * 2.0f;
-            } else if (d.isGlass) {
-                d.scale = {0.75f + nextRand01() * 1.1f, 0.14f, 0.75f + nextRand01() * 1.1f};
-                d.albedo = {0.22f, 0.72f, 0.96f};
-                d.lifetime = 8.5f + nextRand01() * 3.0f;
-            } else {
-                const float s = (heavyCollapse ? 1.4f : 0.75f) + nextRand01() * 1.4f;
-                d.scale = {s, s * (0.45f + nextRand01() * 0.55f), s};
-                d.albedo = {0.34f + nextRand01() * 0.16f, 0.36f + nextRand01() * 0.14f, 0.40f + nextRand01() * 0.14f};
-                d.lifetime = 9.5f + nextRand01() * 3.5f;
-            }
-            debris_.push_back(d);
-        }
-    };
+    const float relY = clampf(impactPos.y / std::max(1.0f, building.originalHeight), 0.0f, 1.0f);
+    const int tier = (relY < 0.34f) ? 0 : ((relY < 0.67f) ? 1 : 2);
+    building.structuralTiers[tier] = std::max(0.0f, building.structuralTiers[tier] - dmg);
+    if (tier > 0) {
+        building.structuralTiers[tier - 1] = std::max(0.0f, building.structuralTiers[tier - 1] - 0.35f * dmg);
+    }
+    if (tier < 2) {
+        building.structuralTiers[tier + 1] = std::max(0.0f, building.structuralTiers[tier + 1] - 0.35f * dmg);
+    }
 
-    spawnBurst(impactPos, 16, clampf(impactSpeedKmh * 0.16f, 6.0f, 18.0f), false);
+    const float minTier = std::min(building.structuralTiers[0], std::min(building.structuralTiers[1], building.structuralTiers[2]));
+    building.integrity = (building.structuralTiers[0] + building.structuralTiers[1] + building.structuralTiers[2]) / 3.0f;
+    building.crackLevel = clampf(1.0f - minTier / 100.0f, 0.0f, 1.0f);
+    building.albedo = building.albedo * 0.90f;
 
-    if (!building.collapsing && (building.integrity <= 40.0f || impactSpeedKmh >= 110.0f)) {
+    if (building.glassState == GlassState::Intact && building.integrity < 85.0f) {
+        building.glassState = GlassState::Cracked;
+    } else if (building.glassState != GlassState::Shattered && building.integrity < 55.0f) {
+        building.glassState = GlassState::Shattered;
+        generateVoronoiFracture(impactPos, DestructionMaterial::Glass,
+                                std::max(4, destructionConfig_.voronoiCellsPerImpact / 2),
+                                clampf(impactSpeedKmh * 0.14f, 5.0f, 15.0f), false);
+    }
+
+    generateVoronoiFracture(impactPos, building.destructionMaterial,
+                            destructionConfig_.voronoiCellsPerImpact,
+                            clampf(impactSpeedKmh * 0.16f, 6.0f, 18.0f), false);
+
+    if (!building.collapsing && (building.structuralTiers[0] <= 25.0f || building.integrity <= 30.0f || impactSpeedKmh >= 115.0f)) {
         const float bx = building.position.x;
         const float bz = building.position.z;
         for (StaticMesh& m : staticMeshes_) {
@@ -1715,37 +1867,41 @@ void DriveVerseGame::damageBuildingAtImpact(StaticMesh& building, const Vec3& im
                 if (m.originalHeight <= 0.01f) m.originalHeight = m.scale.y;
                 m.collapsing = true;
                 m.integrity = 0.0f;
+                m.structuralTiers[0] = 0.0f;
+                m.structuralTiers[1] = 0.0f;
+                m.structuralTiers[2] = 0.0f;
+                m.crackLevel = 1.0f;
+                m.glassState = GlassState::Shattered;
+                generateVoronoiFracture(m.position, m.destructionMaterial,
+                                        destructionConfig_.voronoiCellsPerImpact,
+                                        clampf(impactSpeedKmh * 0.18f, 8.0f, 20.0f), true);
             }
         }
-        spawnBurst({bx, 4.0f, bz}, 28, 16.0f, true);
     }
 }
 
 void DriveVerseGame::stepDestructionAndDebris(float dt) {
     for (StaticMesh& m : staticMeshes_) {
-        if (!m.collapsing || m.collapseProgress >= 1.0f) continue;
+        if (!m.collapsing) continue;
         if (m.originalHeight <= 0.01f) m.originalHeight = m.scale.y;
         m.collapseProgress = std::min(1.0f, m.collapseProgress + dt * 0.48f);
         const float targetH = std::max(1.4f, m.originalHeight * (1.0f - m.collapseProgress * 0.92f));
         m.scale.y = targetH;
         m.position.y = targetH * 0.5f;
         m.yawRad += dt * 0.18f * (1.0f - m.collapseProgress);
-        if (m.collapseProgress > 0.15f && m.collapseProgress < 0.85f &&
-            debris_.size() < 110u && nextRand01() < dt * 8.0f) {
-            DebrisChunk d{};
+        if (m.collapseProgress > 0.15f && m.collapseProgress < 0.85f && nextRand01() < dt * 6.0f) {
             const float a = nextRand01() * 6.283185f;
-            d.position = {m.position.x + std::cos(a) * m.scale.x * 0.45f,
-                          targetH * 0.85f,
-                          m.position.z + std::sin(a) * m.scale.z * 0.45f};
-            d.velocity = {std::cos(a) * 5.0f, 1.5f + nextRand01() * 3.0f, std::sin(a) * 5.0f};
-            d.scale = {1.3f, 0.9f, 1.3f};
-            d.albedo = {0.42f, 0.40f, 0.38f};
-            d.spinRate = 4.5f;
-            d.lifetime = 7.0f;
-            debris_.push_back(d);
+            const Vec3 spawnPos = {m.position.x + std::cos(a) * m.scale.x * 0.45f,
+                                   targetH * 0.85f,
+                                   m.position.z + std::sin(a) * m.scale.z * 0.45f};
+            generateVoronoiFracture(spawnPos, m.destructionMaterial,
+                                    std::max(3, destructionConfig_.voronoiCellsPerImpact / 3),
+                                    6.5f, false);
         }
     }
 
+    const float lodDist = destructionConfig_.physicsLodDistance;
+    const float sleepThresh = destructionConfig_.sleepSpeedThreshold;
     for (size_t i = 0; i < debris_.size(); ) {
         DebrisChunk& d = debris_[i];
         d.age += dt;
@@ -1756,19 +1912,47 @@ void DriveVerseGame::stepDestructionAndDebris(float dt) {
         }
         if (d.isDust) {
             d.position = d.position + d.velocity * dt;
-            d.velocity = d.velocity * std::max(0.0f, 1.0f - dt * 1.4f);
-            d.scale = d.scale * (1.0f + dt * 0.55f);
-        } else {
-            d.velocity.y -= 18.5f * dt;
-            d.position = d.position + d.velocity * dt;
-            d.yawRad += d.spinRate * dt;
+            d.velocity = d.velocity * (1.0f - clampf(dt * 0.85f, 0.0f, 0.5f));
+            d.scale = d.scale * (1.0f + dt * 0.45f);
+            ++i;
+            continue;
+        }
+
+        const float px = d.position.x - player_.position.x;
+        const float py = d.position.y - player_.position.y;
+        const float pz = d.position.z - player_.position.z;
+        const float distToPlayer = std::sqrt(px * px + py * py + pz * pz);
+        if (distToPlayer > lodDist) {
+            d.sleeping = true;
+            ++i;
+            continue;
+        }
+
+        if (!d.sleeping) {
+            if (d.joltPoolSlot < 0) {
+                d.velocity.y -= 18.0f * dt;
+                d.position = d.position + d.velocity * dt;
+                d.yawRad += d.spinRate * dt;
+                const float groundY = d.scale.y * 0.5f;
+                if (d.position.y < groundY) {
+                    d.position.y = groundY;
+                    d.velocity.y = -d.velocity.y * 0.32f;
+                    d.velocity.x *= 0.68f;
+                    d.velocity.z *= 0.68f;
+                    d.spinRate *= 0.65f;
+                }
+            }
+            const float speed = std::sqrt(d.velocity.x * d.velocity.x + d.velocity.y * d.velocity.y + d.velocity.z * d.velocity.z);
             const float groundY = d.scale.y * 0.5f;
-            if (d.position.y < groundY) {
-                d.position.y = groundY;
-                d.velocity.y = -d.velocity.y * 0.32f;
-                d.velocity.x *= 0.68f;
-                d.velocity.z *= 0.68f;
-                d.spinRate *= 0.65f;
+            if (d.position.y <= groundY + 0.15f && speed < sleepThresh) {
+                d.sleepTimer += dt;
+                if (d.sleepTimer >= 0.6f) {
+                    d.sleeping = true;
+                    d.velocity = {0.0f, 0.0f, 0.0f};
+                    d.spinRate = 0.0f;
+                }
+            } else {
+                d.sleepTimer = 0.0f;
             }
         }
         ++i;
@@ -2606,7 +2790,45 @@ void DriveVerseGame::stepStockMarketTick(float dt) {
 // ============================================================================
 // Render Packet Builder for Vulkan 1.1 Pipeline
 // ============================================================================
+void DriveVerseGame::setDestructionQuality(GraphicsPreset preset) {
+    switch (preset) {
+        case GraphicsPreset::Low:
+            destructionConfig_.maxPhysicsDebris = 16;
+            destructionConfig_.maxDustParticles = 24;
+            destructionConfig_.voronoiCellsPerImpact = 6;
+            destructionConfig_.physicsLodDistance = 45.0f;
+            destructionConfig_.sleepSpeedThreshold = 0.45f;
+            destructionConfig_.gpuDustEnabled = true;
+            break;
+        case GraphicsPreset::Medium:
+            destructionConfig_.maxPhysicsDebris = 32;
+            destructionConfig_.maxDustParticles = 48;
+            destructionConfig_.voronoiCellsPerImpact = 10;
+            destructionConfig_.physicsLodDistance = 65.0f;
+            destructionConfig_.sleepSpeedThreshold = 0.35f;
+            destructionConfig_.gpuDustEnabled = true;
+            break;
+        case GraphicsPreset::High:
+            destructionConfig_.maxPhysicsDebris = 48;
+            destructionConfig_.maxDustParticles = 72;
+            destructionConfig_.voronoiCellsPerImpact = 14;
+            destructionConfig_.physicsLodDistance = 85.0f;
+            destructionConfig_.sleepSpeedThreshold = 0.28f;
+            destructionConfig_.gpuDustEnabled = true;
+            break;
+        case GraphicsPreset::Ultra4K:
+            destructionConfig_.maxPhysicsDebris = 64;
+            destructionConfig_.maxDustParticles = 96;
+            destructionConfig_.voronoiCellsPerImpact = 18;
+            destructionConfig_.physicsLodDistance = 110.0f;
+            destructionConfig_.sleepSpeedThreshold = 0.22f;
+            destructionConfig_.gpuDustEnabled = true;
+            break;
+    }
+}
+
 void DriveVerseGame::setGraphicsPreset(GraphicsPreset preset) {
+    setDestructionQuality(preset);
     graphics_.preset = preset;
     switch (preset) {
         case GraphicsPreset::Low:
@@ -2660,6 +2882,24 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         box.assetFile = m.assetFile;
         box.assetModelInstance = m.assetModelInstance;
         outBoxes.push_back(std::move(box));
+        if (m.crackLevel > 0.15f && !m.collapsing) {
+            RenderBoxInstance crackBand{
+                {m.position.x, m.position.y * (0.35f + 0.35f * m.crackLevel), m.position.z},
+                {m.scale.x + 0.18f, 0.25f + 0.55f * m.crackLevel, m.scale.z + 0.18f},
+                m.yawRad, {0.06f, 0.06f, 0.07f},
+                0.96f, 0.02f, 0.0f, 0.0f,
+                MaterialType4K::VoxelBlock4K, 0.0f};
+            outBoxes.push_back(std::move(crackBand));
+        }
+        if (m.glassState == GlassState::Cracked && !m.collapsing) {
+            RenderBoxInstance glassCrack{
+                {m.position.x, m.position.y * 0.6f, m.position.z},
+                {m.scale.x + 0.22f, std::max(0.6f, m.scale.y * 0.32f), m.scale.z + 0.22f},
+                m.yawRad, {0.68f, 0.88f, 0.98f},
+                0.06f, 0.85f, 0.0f, 0.0f,
+                MaterialType4K::GlassSkyscraper4K, 0.0f};
+            outBoxes.push_back(std::move(glassCrack));
+        }
     }
 
     // 2. All 33 vehicles with 4K multi-part detail: clearcoat body, tinted glass cabin,
@@ -2929,10 +3169,18 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     for (const DebrisChunk& d : debris_) {
         const float remain = d.lifetime - d.age;
         const float fadeScale = remain < 2.0f ? clampf(remain * 0.5f, 0.05f, 1.0f) : 1.0f;
-        const MaterialType4K mat = d.isGlass ? MaterialType4K::GlassSkyscraper4K
-                                             : (d.isDust ? MaterialType4K::Sand4K : MaterialType4K::VoxelBlock4K);
+        MaterialType4K mat = MaterialType4K::VoxelBlock4K;
+        if (d.isDust) {
+            mat = MaterialType4K::Sand4K;
+        } else if (d.isGlass || d.material == DestructionMaterial::Glass) {
+            mat = MaterialType4K::GlassSkyscraper4K;
+        } else if (d.material == DestructionMaterial::Stone) {
+            mat = MaterialType4K::CathedralStone4K;
+        } else if (d.material == DestructionMaterial::Wood) {
+            mat = MaterialType4K::FoliageBark4K;
+        }
         outBoxes.push_back({d.position, d.scale * fadeScale, d.yawRad, d.albedo,
-                            d.isGlass ? 0.10f : 0.86f, d.isGlass ? 0.72f : 0.08f,
+                            d.roughness, d.metallic,
                             0.0f, 0.0f, mat, 0.0f});
     }
 
