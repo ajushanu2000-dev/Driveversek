@@ -1156,23 +1156,23 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     push("RingHighway_West", "RegionalHighway", MeshKind::Road, {-5200.0f, 0.01f, 0.0f}, {22.0f, 0.08f, 10400.0f}, hwyColor, 0.28f, 0.30f);
 
     // a. NorthAlpineObservatory (x=0, z=-2600, elevated plateau y=worldGroundHeight)
-    const float obsY = worldGroundHeight({0.0f, 0.0f, -2600.0f});
-    push("Alpine_Terrace", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {0.0f, obsY + 0.25f, -2600.0f}, {90.0f, 0.50f, 90.0f}, {0.62f, 0.64f, 0.68f}, 0.85f, 0.05f);
-    push("Alpine_Guardrail_S", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {0.0f, obsY + 0.9f, -2555.0f}, {86.0f, 1.2f, 1.2f}, {0.72f, 0.74f, 0.78f}, 0.75f, 0.15f);
-    push("Alpine_Observatory_Base", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 8.0f, -2600.0f}, {26.0f, 16.0f, 26.0f}, {0.86f, 0.88f, 0.92f}, 0.38f, 0.30f);
-    push("Alpine_Observatory_Tower", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 22.0f, -2600.0f}, {18.0f, 14.0f, 18.0f}, {0.92f, 0.94f, 0.97f}, 0.24f, 0.65f);
-    push("Alpine_Observatory_Dome", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 32.0f, -2600.0f}, {15.0f, 9.0f, 15.0f}, {0.84f, 0.88f, 0.94f}, 0.18f, 0.85f);
+    const float obsY = worldGroundHeight({180.0f, 0.0f, -2600.0f});
+    push("Alpine_Terrace", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {180.0f, obsY + 0.25f, -2600.0f}, {90.0f, 0.50f, 90.0f}, {0.62f, 0.64f, 0.68f}, 0.85f, 0.05f);
+    push("Alpine_Guardrail_S", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {180.0f, obsY + 0.9f, -2555.0f}, {86.0f, 1.2f, 1.2f}, {0.72f, 0.74f, 0.78f}, 0.75f, 0.15f);
+    push("Alpine_Observatory_Base", "NorthAlpineObservatory", MeshKind::Landmark, {180.0f, obsY + 8.0f, -2600.0f}, {26.0f, 16.0f, 26.0f}, {0.86f, 0.88f, 0.92f}, 0.38f, 0.30f);
+    push("Alpine_Observatory_Tower", "NorthAlpineObservatory", MeshKind::Landmark, {180.0f, obsY + 22.0f, -2600.0f}, {18.0f, 14.0f, 18.0f}, {0.92f, 0.94f, 0.97f}, 0.24f, 0.65f);
+    push("Alpine_Observatory_Dome", "NorthAlpineObservatory", MeshKind::Landmark, {180.0f, obsY + 32.0f, -2600.0f}, {15.0f, 9.0f, 15.0f}, {0.84f, 0.88f, 0.94f}, 0.18f, 0.85f);
     for (int i = 0; i < 10; ++i) {
-        const float px = -65.0f + static_cast<float>(i % 5) * 32.0f;
+        const float px = 115.0f + static_cast<float>(i % 5) * 32.0f;
         const float pz = (i < 5) ? -2535.0f : -2665.0f;
         const float py = worldGroundHeight({px, 0.0f, pz});
         push("Alpine_Pine_" + std::to_string(i + 1), "NorthAlpineObservatory", MeshKind::ForestTree, {px, py + 5.5f, pz}, {3.2f, 11.0f, 3.2f}, {0.10f, 0.28f, 0.14f}, 0.90f, 0.0f, 0.18f);
     }
 
     // b. EastContainerPort (x=2400, z=0)
-    push("Port_Pier_Slab", "EastContainerPort", MeshKind::CupmarkedStone, {2400.0f, 0.20f, 0.0f}, {220.0f, 0.40f, 260.0f}, {0.42f, 0.44f, 0.46f}, 0.86f, 0.08f);
+    push("Port_Pier_Slab", "EastContainerPort", MeshKind::CupmarkedStone, {2400.0f, 0.20f, 235.0f}, {220.0f, 0.40f, 260.0f}, {0.42f, 0.44f, 0.46f}, 0.86f, 0.08f);
     for (int g = 0; g < 3; ++g) {
-        const float gz = -75.0f + static_cast<float>(g) * 75.0f;
+        const float gz = 160.0f + static_cast<float>(g) * 75.0f;
         const std::string tag = std::to_string(g + 1);
         push("Port_GantryLegA_" + tag, "EastContainerPort", MeshKind::Landmark, {2465.0f, 16.0f, gz - 12.0f}, {2.6f, 32.0f, 2.6f}, {0.86f, 0.24f, 0.14f}, 0.45f, 0.65f);
         push("Port_GantryLegB_" + tag, "EastContainerPort", MeshKind::Landmark, {2465.0f, 16.0f, gz + 12.0f}, {2.6f, 32.0f, 2.6f}, {0.86f, 0.24f, 0.14f}, 0.45f, 0.65f);
@@ -1181,7 +1181,7 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     const Vec3 portColors[4] = {{0.82f, 0.16f, 0.14f}, {0.14f, 0.42f, 0.78f}, {0.90f, 0.66f, 0.12f}, {0.16f, 0.56f, 0.36f}};
     for (int c = 0; c < 12; ++c) {
         const float cx = 2350.0f + static_cast<float>(c % 3) * 16.0f;
-        const float cz = -60.0f + static_cast<float>((c / 3) % 2) * 36.0f;
+        const float cz = 175.0f + static_cast<float>((c / 3) % 2) * 36.0f;
         const float cy = 1.6f + static_cast<float>(c / 6) * 2.9f;
         push("Port_Container_" + std::to_string(c + 1), "EastContainerPort", MeshKind::CupmarkedStone, {cx, cy, cz}, {12.0f, 2.8f, 3.0f}, portColors[c % 4], 0.58f, 0.42f);
     }
@@ -1189,17 +1189,17 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     push("Port_Lighthouse_Beacon", "EastContainerPort", MeshKind::LightPole, {2510.0f, 29.5f, 115.0f}, {3.2f, 3.2f, 3.2f}, {1.0f, 0.90f, 0.45f}, 0.10f, 0.20f);
 
     // c. SouthMarinaResort (x=0, z=2400)
-    push("Marina_Beach_Strip", "SouthMarinaResort", MeshKind::Sand, {0.0f, -0.02f, 2400.0f}, {320.0f, 0.12f, 180.0f}, {0.82f, 0.66f, 0.38f}, 0.94f, 0.0f);
-    push("Marina_Wood_Pier", "SouthMarinaResort", MeshKind::CupmarkedStone, {0.0f, 0.35f, 2510.0f}, {18.0f, 0.70f, 95.0f}, {0.48f, 0.32f, 0.18f}, 0.84f, 0.04f);
+    push("Marina_Beach_Strip", "SouthMarinaResort", MeshKind::Sand, {260.0f, -0.02f, 2400.0f}, {320.0f, 0.12f, 180.0f}, {0.82f, 0.66f, 0.38f}, 0.94f, 0.0f);
+    push("Marina_Wood_Pier", "SouthMarinaResort", MeshKind::CupmarkedStone, {260.0f, 0.35f, 2510.0f}, {18.0f, 0.70f, 95.0f}, {0.48f, 0.32f, 0.18f}, 0.84f, 0.04f);
     for (int v = 0; v < 6; ++v) {
-        const float vx = -110.0f + static_cast<float>(v) * 44.0f;
+        const float vx = 150.0f + static_cast<float>(v) * 44.0f;
         const std::string tag = std::to_string(v + 1);
         push("Marina_Villa_Podium_" + tag, "SouthMarinaResort", MeshKind::CupmarkedStone, {vx, 1.2f, 2370.0f}, {22.0f, 2.4f, 18.0f}, {0.92f, 0.90f, 0.86f}, 0.72f, 0.08f);
         push("Marina_Villa_Body_" + tag, "SouthMarinaResort", MeshKind::Building, {vx, 6.2f, 2370.0f}, {18.0f, 8.0f, 14.0f}, {0.96f, 0.96f, 0.98f}, 0.18f, 0.65f);
         push("Marina_Villa_Balcony_" + tag, "SouthMarinaResort", MeshKind::Building, {vx, 6.8f, 2378.0f}, {16.0f, 1.4f, 3.2f}, {0.22f, 0.74f, 0.88f}, 0.10f, 0.85f);
     }
     for (int p = 0; p < 8; ++p) {
-        const float px = -125.0f + static_cast<float>(p) * 36.0f;
+        const float px = 135.0f + static_cast<float>(p) * 36.0f;
         push("Marina_Palm_" + std::to_string(p + 1), "SouthMarinaResort", MeshKind::ForestTree, {px, 4.8f, 2432.0f}, {2.4f, 9.6f, 2.4f}, {0.18f, 0.44f, 0.16f}, 0.88f, 0.0f, 0.22f);
     }
 
@@ -1207,15 +1207,15 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     const Vec3 mesaColors[3] = {{0.68f, 0.30f, 0.18f}, {0.74f, 0.36f, 0.20f}, {0.58f, 0.24f, 0.14f}};
     for (int m = 0; m < 6; ++m) {
         const float mx = -2360.0f - static_cast<float>(m % 3) * 75.0f;
-        const float mz = (m < 3) ? -85.0f : 85.0f;
+        const float mz = (m < 3) ? 140.0f : 260.0f;
         const float mh = 18.0f + static_cast<float>(m % 3) * 10.0f;
         push("Canyon_Mesa_Base_" + std::to_string(m + 1), "WestCanyonMesa", MeshKind::CupmarkedStone, {mx, mh * 0.5f, mz}, {46.0f, mh, 38.0f}, mesaColors[m % 3], 0.92f, 0.02f);
         push("Canyon_Mesa_Cap_" + std::to_string(m + 1), "WestCanyonMesa", MeshKind::CupmarkedStone, {mx, mh + 4.0f, mz}, {30.0f, 8.0f, 26.0f}, mesaColors[(m + 1) % 3], 0.90f, 0.02f);
     }
-    push("Canyon_TruckStop_Canopy", "WestCanyonMesa", MeshKind::PetrolStation, {-2400.0f, 6.2f, 28.0f}, {26.0f, 1.4f, 14.0f}, {0.90f, 0.22f, 0.16f}, 0.28f, 0.65f);
-    push("Canyon_Diner", "WestCanyonMesa", MeshKind::Building, {-2400.0f, 3.2f, 46.0f}, {22.0f, 6.4f, 12.0f}, {0.86f, 0.80f, 0.72f}, 0.45f, 0.30f);
-    push("Canyon_Pump_1", "WestCanyonMesa", MeshKind::PetrolStation, {-2406.0f, 1.4f, 28.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
-    push("Canyon_Pump_2", "WestCanyonMesa", MeshKind::PetrolStation, {-2394.0f, 1.4f, 28.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
+    push("Canyon_TruckStop_Canopy", "WestCanyonMesa", MeshKind::PetrolStation, {-2400.0f, 6.2f, 195.0f}, {26.0f, 1.4f, 14.0f}, {0.90f, 0.22f, 0.16f}, 0.28f, 0.65f);
+    push("Canyon_Diner", "WestCanyonMesa", MeshKind::Building, {-2400.0f, 3.2f, 213.0f}, {22.0f, 6.4f, 12.0f}, {0.86f, 0.80f, 0.72f}, 0.45f, 0.30f);
+    push("Canyon_Pump_1", "WestCanyonMesa", MeshKind::PetrolStation, {-2406.0f, 1.4f, 195.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
+    push("Canyon_Pump_2", "WestCanyonMesa", MeshKind::PetrolStation, {-2394.0f, 1.4f, 195.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
 
     // e. NortheastTechPark (x=1800, z=-1800)
     push("TechPark_Plaza", "NortheastTechPark", MeshKind::CupmarkedStone, {1800.0f, 0.18f, -1800.0f}, {150.0f, 0.36f, 150.0f}, {0.68f, 0.72f, 0.76f}, 0.68f, 0.18f);
