@@ -489,6 +489,68 @@ int main() {
         }
     }
     /* 17. Verify hybrid Voronoi destruction, materials, structural tiers, pooling, and city plazas */ { bool foundPlaza = false; bool foundPark = false; for (const auto& m : game.staticMeshes()) { if (m.name == "CityBlockPlaza_0_0") foundPlaza = true; if (m.name == "Central_Park_Green") { foundPark = true; assert(m.position.y <= -0.04f); } } assert(foundPlaza && foundPark); DriveVerseGame destGame; destGame.setDestructionQuality(GraphicsPreset::Low); assert(destGame.destructionConfig().maxPhysicsDebris == 16); destGame.generateVoronoiFracture({0.0f, 2.0f, 0.0f}, DestructionMaterial::Concrete, 6, 12.0f, false); destGame.generateVoronoiFracture({4.0f, 2.0f, 0.0f}, DestructionMaterial::Glass, 6, 12.0f, false); destGame.generateVoronoiFracture({8.0f, 2.0f, 0.0f}, DestructionMaterial::Wood, 6, 12.0f, false); destGame.generateVoronoiFracture({12.0f, 2.0f, 0.0f}, DestructionMaterial::Stone, 6, 12.0f, false); int solidCount = 0; bool checkedGlass = false, checkedStone = false, checkedWood = false; for (const auto& d : destGame.debris()) { if (d.isDust) continue; ++solidCount; if (d.material == DestructionMaterial::Glass) { assert(d.roughness < 0.15f); checkedGlass = true; } if (d.material == DestructionMaterial::Stone) { assert(d.massKg > 40.0f); checkedStone = true; } if (d.material == DestructionMaterial::Wood) { assert(d.scale.z > d.scale.x * 2.0f); checkedWood = true; } } assert(solidCount <= 16); (void)checkedGlass; (void)checkedStone; (void)checkedWood; destGame.setDestructionQuality(GraphicsPreset::High); int skyscraperIdx = -1; Vec3 skyscraperPos{0.0f, 0.0f, 0.0f}; const auto& meshes = destGame.staticMeshes(); for (size_t i = 0; i < meshes.size(); ++i) { if (meshes[i].name.find("Skyscraper_") == 0) { skyscraperIdx = static_cast<int>(i); skyscraperPos = meshes[i].position; break; } } assert(skyscraperIdx >= 0); destGame.triggerImpactDamageOnMesh(skyscraperIdx, skyscraperPos, 45.0f); { const auto& sm = destGame.staticMeshes()[static_cast<size_t>(skyscraperIdx)]; assert(sm.crackLevel > 0.0f); assert(sm.glassState == GlassState::Cracked || sm.glassState == GlassState::Shattered); } destGame.triggerImpactDamageOnMesh(skyscraperIdx, skyscraperPos, 120.0f); { const auto& sm = destGame.staticMeshes()[static_cast<size_t>(skyscraperIdx)]; assert(sm.glassState == GlassState::Shattered); assert(sm.collapsing == true); } for (int step = 0; step < 300; ++step) destGame.update(0.05f, idleInput); for (const auto& d : destGame.debris()) { assert(std::isfinite(d.position.x) && std::isfinite(d.position.y) && std::isfinite(d.position.z)); assert(std::isfinite(d.velocity.x) && std::isfinite(d.velocity.y) && std::isfinite(d.velocity.z)); } }
+    // 18. Verify traffic-only identity/paint/dimensions and 500 km2 world
+    {
+        const auto& trafficDb = game.trafficDatabase();
+        const auto& catalog = game.vehicleCatalog();
+        assert(trafficDb.size() == catalog.size());
+        assert(trafficDb.size() == 33);
+        std::set<std::string> paletteA;
+        std::set<std::string> paletteB;
+        for (const TrafficVehicleProfile& profile : trafficDb) {
+            assert(!profile.make.empty());
+            assert(!profile.model.empty());
+            assert(!profile.generation.empty());
+            assert(profile.modelYear >= 2000);
+            assert(profile.lengthM > 2.5f && profile.widthM > 1.2f &&
+                   profile.heightM > 1.0f && profile.wheelbaseM > 1.5f &&
+                   profile.groundClearanceM > 0.08f);
+            assert(!profile.factoryPaints.empty());
+            if (profile.specId == "mg_hector") {
+                for (const auto& p : profile.factoryPaints) paletteA.insert(p.hexCode);
+            } else if (profile.specId == "bmw_x7") {
+                for (const auto& p : profile.factoryPaints) paletteB.insert(p.hexCode);
+            }
+        }
+        assert(!paletteA.empty() && !paletteB.empty());
+        assert(paletteA != paletteB);
+
+        const auto& vehicles = game.vehicles();
+        assert(!vehicles.empty());
+        assert(!vehicles[0].hasTrafficIdentity);
+        std::set<std::string> trafficHexes;
+        for (const VehicleInstance& v : vehicles) {
+            const bool isTiago = v.specIndex >= 0 &&
+                                 static_cast<size_t>(v.specIndex) < catalog.size() &&
+                                 catalog[static_cast<size_t>(v.specIndex)].id == "tata_tiago";
+            if (isTiago && !v.isTrafficAI) {
+                assert(!v.hasTrafficIdentity);
+            }
+            if (v.isTrafficAI && !v.isPlayerControlled) {
+                assert(v.hasTrafficIdentity);
+                assert(v.trafficDimensions.x > 0.0f &&
+                       v.trafficDimensions.y > 0.0f &&
+                       v.trafficDimensions.z > 0.0f);
+                if (!v.trafficPaintHex.empty()) trafficHexes.insert(v.trafficPaintHex);
+            }
+        }
+        assert(trafficHexes.size() >= 3);
+
+        bool foundTerrain = false;
+        bool foundOuterDistrict = false;
+        for (const auto& m : game.staticMeshes()) {
+            if (m.name == "City_Continuous_Terrain") {
+                foundTerrain = true;
+                assert(m.scale.x >= 22000.0f && m.scale.z >= 22000.0f);
+            }
+            if (m.name.find("NorthAlpineObservatory") != std::string::npos ||
+                m.name.find("EastContainerPort") != std::string::npos) {
+                foundOuterDistrict = true;
+            }
+        }
+        assert(foundTerrain);
+        assert(foundOuterDistrict);
+    }
     std::cout << "ALL DRIVEVERSE 4K ULTRA C++17 TESTS PASSED!\n"
               << "  Graphics Preset: Ultra4K (" << game.graphicsConfig().textureResolution
               << "x" << game.graphicsConfig().textureResolution << " PBR + "
