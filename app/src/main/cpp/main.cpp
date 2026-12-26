@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -640,7 +641,8 @@ Java_com_driveverse_vulkan_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 }
 
 void android_main(struct android_app* app) {
-    EngineAppState state;
+    auto statePtr = std::make_unique<EngineAppState>();
+    EngineAppState& state = *statePtr;
         state.physics.initialize(state.game);
     app->userData = &state;
     app->onAppCmd = handleAppCmd;
