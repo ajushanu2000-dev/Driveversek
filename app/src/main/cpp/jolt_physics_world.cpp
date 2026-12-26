@@ -82,7 +82,7 @@ struct JoltPhysicsWorld::Impl {
     ObjectLayerPairFilterImpl objLayerPairFilter;
     std::unique_ptr<JPH::TempAllocatorImpl> tempAllocator;
     std::unique_ptr<JPH::JobSystemThreadPool> jobSystem;
-    JPH::PhysicsSystem physicsSystem;
+    std::unique_ptr<JPH::PhysicsSystem> physicsSystem;
     std::vector<JPH::BodyID> staticBodies;
     std::vector<JPH::BodyID> vehicleBodies;
     std::vector<float> vehicleHalfHeights;
@@ -106,17 +106,18 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         JPH::Factory::sInstance = new JPH::Factory();
     }
     JPH::RegisterTypes();
-
-    impl_->tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(16 * 1024 * 1024);
+    impl_->physicsSystem = std::make_unique<JPH::PhysicsSystem>();
+    
+    impl_->tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(8 * 1024 * 1024);
     impl_->jobSystem = std::make_unique<JPH::JobSystemThreadPool>(
         JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 2);
 
-    impl_->physicsSystem.Init(
-        4096, 0, 8192, 8192,
+    impl_->physicsSystem->Init(
+        2048, 0, 4096, 4096,
         impl_->bpLayerInterface, impl_->objVsBpFilter, impl_->objLayerPairFilter);
-    impl_->physicsSystem.SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
+    impl_->physicsSystem->SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
 
-    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+    JPH::BodyInterface& bi = impl_->physicsSystem->GetBodyInterface();
 
     // Static ground plane
     {
@@ -232,7 +233,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         JPH::RVec3(ps.position.x, ps.position.y + Impl::kHumanCenterYOffset, ps.position.z),
         JPH::Quat::sIdentity(),
         0,
-        &impl_->physicsSystem);
+        impl_->physicsSystem.get());
 
     // Dynamic human capsules for walking NPCs
     const auto& npcs = game.npcs();
@@ -256,14 +257,14 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         impl_->npcBodies.push_back(bi.CreateAndAddBody(bcs, JPH::EActivation::Activate));
     }
     impl_->debrisBodies.reserve(Impl::kMaxPooledDebrisBodies); JPH::BoxShapeSettings debrisShape(JPH::Vec3(0.42f, 0.32f, 0.42f)); JPH::ShapeRefC sharedDebrisShape = debrisShape.Create().Get(); for (size_t i = 0; i < Impl::kMaxPooledDebrisBodies; ++i) { JPH::BodyCreationSettings bcs(sharedDebrisShape, JPH::RVec3(0.0, -500.0, 0.0), JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, Layers::MOVING); bcs.mFriction = 0.72f; bcs.mRestitution = 0.25f; bcs.mLinearDamping = 0.25f; bcs.mAngularDamping = 0.45f; bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia; bcs.mMassPropertiesOverride.mMass = 25.0f; impl_->debrisBodies.push_back(bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate)); }
-    impl_->physicsSystem.OptimizeBroadPhase();
+    impl_->physicsSystem->OptimizeBroadPhase();
     impl_->initialized = true;
 }
 
 void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
     if (!impl_->initialized || dt <= 0.0f) return;
 
-    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+    JPH::BodyInterface& bi = impl_->physicsSystem->GetBodyInterface();
     auto& vehicles = game.vehiclesMutable();
     const size_t count = std::min(vehicles.size(), impl_->vehicleBodies.size());
 
@@ -320,7 +321,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
     }
     for (auto& d : game.debrisMutable()) { if (!d.isDust && !d.joltSpawned && !d.sleeping && d.joltPoolSlot >= 0 && static_cast<size_t>(d.joltPoolSlot) < impl_->debrisBodies.size()) { if (!std::isfinite(d.position.x)) continue; const JPH::BodyID id = impl_->debrisBodies[static_cast<size_t>(d.joltPoolSlot)]; if (id.IsInvalid()) continue; bi.SetPositionAndRotation(id, JPH::RVec3(d.position.x, d.position.y, d.position.z), JPH::Quat::sIdentity(), JPH::EActivation::Activate); bi.SetLinearVelocity(id, JPH::Vec3(d.velocity.x, d.velocity.y, d.velocity.z)); bi.SetAngularVelocity(id, JPH::Vec3(0.0f, d.spinRate, 0.0f)); d.joltSpawned = true; } }
     const float clampedDt = std::clamp(dt, 0.001f, 0.033f);
-    impl_->physicsSystem.Update(clampedDt, 1, impl_->tempAllocator.get(), impl_->jobSystem.get());
+    impl_->physicsSystem->Update(clampedDt, 1, impl_->tempAllocator.get(), impl_->jobSystem.get());
 
     if (impl_->playerCharacter) {
         const PlayerState& p = game.player();
@@ -339,10 +340,10 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             updateSettings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.42f, 0.0f);
             impl_->playerCharacter->ExtendedUpdate(
                 clampedDt,
-                impl_->physicsSystem.GetGravity(),
+                impl_->physicsSystem->GetGravity(),
                 updateSettings,
-                impl_->physicsSystem.GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
-                impl_->physicsSystem.GetDefaultLayerFilter(Layers::MOVING),
+                impl_->physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+                impl_->physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
                 {},
                 {},
                 *impl_->tempAllocator);
@@ -436,7 +437,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
 
 void JoltPhysicsWorld::shutdown() {
     if (!impl_ || !impl_->initialized) return;
-    JPH::BodyInterface& bi = impl_->physicsSystem.GetBodyInterface();
+    JPH::BodyInterface& bi = impl_->physicsSystem->GetBodyInterface();
     for (JPH::BodyID id : impl_->vehicleBodies) {
         if (!id.IsInvalid()) {
             bi.RemoveBody(id);
@@ -467,7 +468,8 @@ void JoltPhysicsWorld::shutdown() {
     impl_->playerCharacter.reset();
     impl_->jobSystem.reset();
     impl_->tempAllocator.reset();
-    JPH::UnregisterTypes();
+    impl_->physicsSystem.reset();
+        JPH::UnregisterTypes();
     delete JPH::Factory::sInstance;
     JPH::Factory::sInstance = nullptr;
     impl_->initialized = false;
