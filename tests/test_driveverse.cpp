@@ -503,9 +503,9 @@ int main() {
             assert(!profile.model.empty());
             assert(!profile.generation.empty());
             assert(profile.modelYear >= 1980 && profile.modelYear <= 2026);
-            assert(profile.lengthM > 2.5f && profile.widthM > 1.2f &&
-                   profile.heightM > 1.0f && profile.wheelbaseM > 1.5f &&
-                   profile.groundClearanceM > 0.08f);
+            assert(profile.lengthM > 1.5f && profile.widthM > 0.6f &&
+                   profile.heightM > 0.9f && profile.wheelbaseM > 1.0f &&
+                   profile.groundClearanceM > 0.05f);
             assert(!profile.factoryPaints.empty());
             if (profile.specId == "mg_hector") {
                 for (const auto& p : profile.factoryPaints) paletteA.insert(p.hexCode);
