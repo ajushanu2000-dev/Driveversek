@@ -113,7 +113,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
         JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 2);
 
     impl_->physicsSystem->Init(
-        2048, 0, 4096, 4096,
+        4096, 0, 4096, 4096,
         impl_->bpLayerInterface, impl_->objVsBpFilter, impl_->objLayerPairFilter);
     impl_->physicsSystem->SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
 
@@ -173,7 +173,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     for (const VehicleInstance& v : vehicles) {
         Vec3 dims{1.9f, 1.5f, 4.4f};
         if (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catalog.size()) {
-            dims = catalog[static_cast<size_t>(v.specIndex)].dimensions;
+            dims = (v.isTrafficAI && !v.isPlayerControlled && v.hasTrafficIdentity) ? v.trafficDimensions : catalog[static_cast<size_t>(v.specIndex)].dimensions;
         }
         const float hx = std::max(0.45f, dims.x * 0.46f);
         const float hy = std::max(0.45f, dims.y * 0.48f);
