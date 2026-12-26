@@ -38,13 +38,13 @@ vec3 acesFast(vec3 x) {
 
 // Mobile 4K Super-Resolution: Single-Pass AMD FSR/CAS-Style Contrast-Adaptive Texture Sharpening
 vec3 sampleSuperRes4K(vec2 uv, float sharpness) {
-    vec3 c = texture(baseColorSampler, uv, -0.55).rgb;
+    vec3 c = texture(baseColorSampler, uv, -0.30).rgb;
     vec2 dx = dFdx(uv) * 0.75;
     vec2 dy = dFdy(uv) * 0.75;
-    vec3 n = texture(baseColorSampler, uv + dy, -0.55).rgb;
-    vec3 s = texture(baseColorSampler, uv - dy, -0.55).rgb;
-    vec3 e = texture(baseColorSampler, uv + dx, -0.55).rgb;
-    vec3 w = texture(baseColorSampler, uv - dx, -0.55).rgb;
+    vec3 n = texture(baseColorSampler, uv + dy, -0.30).rgb;
+    vec3 s = texture(baseColorSampler, uv - dy, -0.30).rgb;
+    vec3 e = texture(baseColorSampler, uv + dx, -0.30).rgb;
+    vec3 w = texture(baseColorSampler, uv - dx, -0.30).rgb;
     vec3 mn = min(c, min(min(n, s), min(e, w)));
     vec3 mx = max(c, max(max(n, s), max(e, w)));
     vec3 avg = (n + s + e + w) * 0.25;
@@ -105,7 +105,7 @@ void main() {
     // Apply Mobile 4K FSR/CAS Super-Resolution sharpening to hero 3D cars & Lucia
     vec3 texRgb = (matType == 1 || matType == 2 || matType == 4 || matType == 5 || matType == 9)
         ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : 0.48))
-        : texture(baseColorSampler, fragTexCoord, -0.35).rgb;
+       : texture(baseColorSampler, fragTexCoord, -0.15).rgb;
     vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
@@ -256,7 +256,7 @@ metallic = mix(0.62, 0.08, foam);
 
     float gloss = 1.0 - roughness;
     float specExp = mix(10.0, 128.0, gloss * gloss);
-    float specAmt = pow(NdotH, specExp) * (specExp * 0.028 + 0.15);
+    float specAmt = pow(max(NdotH, 0.0001), specExp) * (specExp * 0.028 + 0.15);
 
     float shadowContrast = smoothstep(-0.06, 0.28, NdotL);
     vec3 sunTint = vec3(1.00, 0.93, 0.84);
@@ -274,7 +274,7 @@ metallic = mix(0.62, 0.08, foam);
     // Dual-lobe 3D clearcoat highlight for cars & rim pop for character
     vec3 R = reflect(-V, N);
     if (clearcoat > 0.01 || matType == 2) {
-        float coatSpec = pow(NdotH, 160.0) * 1.85 + pow(NdotH, 32.0) * 0.35;
+       float coatSpec = pow(max(NdotH, 0.0001), 160.0) * 1.85 + pow(max(NdotH, 0.0001), 32.0) * 0.35;
         direct += vec3(coatSpec) * sunTint * sunIntensity * smoothstep(0.0, 0.15, NdotL);
     }
     float rim = fres * smoothstep(0.0, 0.50, 1.0 - NdotL);
@@ -295,7 +295,7 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
     vec3 envReflColor = (R.y < 0.0)
         ? mix(horizonRefl * 0.55, groundRefl, smoothstep(0.0, -0.35, R.y))
         : mix(horizonRefl, zenithRefl, smoothstep(0.0, 0.55, R.y));
-    float sunRefl = pow(max(dot(R, sunDir), 0.0), 72.0) * (matType == 2 ? 1.6 : 0.45);
+    float sunRefl = pow(max(dot(R, sunDir), 0.0001), 72.0) * (matType == 2 ? 1.6 : 0.45    );
     envReflColor += vec3(1.0, 0.92, 0.75) * sunRefl;
     vec3 skyRefl = envReflColor * mix(F, vec3(0.22 + 0.78 * fres), matType == 2 ? 0.55 : 0.0) * gloss * reflStrength;
     // Real-world grounded contact ambient occlusion near road/ground level
@@ -305,7 +305,7 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
     vec3 hdrColor = ambient + direct + coolFill + streetGlow + skyRefl + rimGlow + materialEmission;
 
   // Real-world atmospheric aerial perspective with Mie volumetric sun-scatter haze
-  float sunScatter = pow(max(dot(-V, sunDir), 0.0), 5.0);
+  float sunScatter = pow(max(dot(-V, sunDir), 0.0001), 5.0);
   vec3 hazeColor = mix(vec3(0.42, 0.48, 0.64), vec3(0.98, 0.66, 0.40), sunScatter * 0.75 + 0.15);
   float fogFactor = clamp((dist - 170.0) / 420.0, 0.0, 0.48) * 0.42;
   hdrColor = mix(hdrColor, hazeColor, fogFactor);
