@@ -155,7 +155,9 @@ void DriveVerseGame::initializeWorld() {
     player_.position = {0.0f, 0.0f, 0.0f};
     player_.yawRad = 0.0f;
 
+    trafficDatabase_.clear();
     buildVehicleCatalog();
+    buildTrafficVehicleDatabase();
     buildStaticCityWorld();
     buildLights();
     spawnVehicles();
@@ -299,6 +301,251 @@ void DriveVerseGame::buildVehicleCatalog() {
     add("city_ambulance_108", "City Ambulance 108", "ambulance_shvan92.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         145.0f, 5, 0.40f, 4.6f, 4500.0f, {1.88f, 1.98f, 5.05f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
+}
+
+const TrafficVehicleProfile* DriveVerseGame::findTrafficProfile(const std::string& specId) const {
+    for (const auto& p : trafficDatabase_) {
+        if (p.specId == specId) return &p;
+    }
+    return nullptr;
+}
+
+void DriveVerseGame::buildTrafficVehicleDatabase() {
+    trafficDatabase_.clear();
+    trafficDatabase_.reserve(33);
+    auto mkPaint = [](const char* name, const char* hex, float r, float g, float b, PaintFinish finish, float weight) {
+        FactoryPaintOption opt;
+        opt.name = name;
+        opt.hexCode = hex;
+        opt.rgb = {r, g, b};
+        opt.finish = finish;
+        opt.marketWeight = weight;
+        switch (finish) {
+            case PaintFinish::Solid:    opt.roughness = 0.22f; opt.metallic = 0.05f; opt.clearcoat = 0.88f; break;
+            case PaintFinish::Metallic: opt.roughness = 0.16f; opt.metallic = 0.72f; opt.clearcoat = 0.95f; break;
+            case PaintFinish::Pearl:    opt.roughness = 0.14f; opt.metallic = 0.45f; opt.clearcoat = 1.00f; break;
+            case PaintFinish::Gloss:    opt.roughness = 0.12f; opt.metallic = 0.18f; opt.clearcoat = 1.00f; break;
+        }
+        return opt;
+    };
+    auto addP = [&](const char* id, const char* make, const char* model, const char* gen, int year, VehicleBodyType body,
+                    float len, float wid, float hgt, float wb, float gc, float wr, bool est,
+                    std::vector<FactoryPaintOption> paints) {
+        TrafficVehicleProfile p;
+        p.specId = id; p.make = make; p.model = model; p.generation = gen; p.modelYear = year;
+        p.bodyType = body; p.lengthM = len; p.widthM = wid; p.heightM = hgt;
+        p.wheelbaseM = wb; p.groundClearanceM = gc; p.wheelRadiusM = wr;
+        p.dimensionsEstimated = est; p.factoryPaints = std::move(paints);
+        trafficDatabase_.push_back(std::move(p));
+    };
+
+    // 9 Sports & Supercars
+    addP("lamborghini_aventador", "Lamborghini", "Aventador LP 700-4", "LB834", 2016, VehicleBodyType::Supercar, 4.780f, 2.030f, 1.136f, 2.700f, 0.100f, 0.35f, false, {
+        mkPaint("Arancio Argos", "#E65C00", 0.90f, 0.36f, 0.00f, PaintFinish::Pearl, 1.8f),
+        mkPaint("Giallo Orion", "#F2C500", 0.95f, 0.77f, 0.00f, PaintFinish::Pearl, 1.6f),
+        mkPaint("Bianco Isis", "#F4F5F2", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 1.4f),
+        mkPaint("Nero Aldebaran", "#111214", 0.07f, 0.07f, 0.08f, PaintFinish::Solid, 1.2f),
+        mkPaint("Verde Ithaca", "#5BB318", 0.36f, 0.70f, 0.09f, PaintFinish::Pearl, 1.0f)
+    });
+    addP("ferrari_f40_lbwk", "Ferrari", "F40 LBWK", "F40 Widebody", 1992, VehicleBodyType::Supercar, 4.430f, 2.080f, 1.120f, 2.450f, 0.090f, 0.33f, true, {
+        mkPaint("Rosso Corsa", "#CC1B1B", 0.80f, 0.11f, 0.11f, PaintFinish::Solid, 3.0f),
+        mkPaint("Bianco Fuji", "#EAEBE6", 0.92f, 0.92f, 0.90f, PaintFinish::Pearl, 1.2f),
+        mkPaint("Giallo Modena", "#F2CC19", 0.95f, 0.80f, 0.10f, PaintFinish::Solid, 0.9f),
+        mkPaint("Nero Daytona", "#141416", 0.08f, 0.08f, 0.09f, PaintFinish::Metallic, 0.8f)
+    });
+    addP("porsche_911_c4s", "Porsche", "911 Carrera 4S", "992.1", 2021, VehicleBodyType::Coupe, 4.519f, 1.852f, 1.300f, 2.450f, 0.109f, 0.34f, false, {
+        mkPaint("GT Silver Metallic", "#B0B5BA", 0.69f, 0.71f, 0.73f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Guards Red", "#C91C1C", 0.79f, 0.11f, 0.11f, PaintFinish::Gloss, 1.5f),
+        mkPaint("Carrara White Metallic", "#F0F2F0", 0.94f, 0.95f, 0.94f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Gentian Blue Metallic", "#1D3B73", 0.11f, 0.23f, 0.45f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Jet Black Metallic", "#151619", 0.08f, 0.09f, 0.10f, PaintFinish::Metallic, 1.5f)
+    });
+    addP("audi_r8_v10_plus", "Audi", "R8 V10 Plus", "Type 4S", 2018, VehicleBodyType::Supercar, 4.426f, 1.940f, 1.240f, 2.650f, 0.105f, 0.34f, false, {
+        mkPaint("Suzuka Grey Metallic", "#DCDEE0", 0.86f, 0.87f, 0.88f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Vegas Yellow", "#EAB308", 0.92f, 0.70f, 0.03f, PaintFinish::Solid, 1.4f),
+        mkPaint("Tango Red Metallic", "#B81D24", 0.72f, 0.11f, 0.14f, PaintFinish::Metallic, 1.5f),
+        mkPaint("Mythos Black Metallic", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Kemora Grey Metallic", "#5F6B7A", 0.37f, 0.42f, 0.48f, PaintFinish::Metallic, 1.3f)
+    });
+    addP("audi_s5_cabriolet", "Audi", "S5 Cabriolet", "B9", 2020, VehicleBodyType::Coupe, 4.692f, 1.846f, 1.382f, 2.765f, 0.120f, 0.33f, false, {
+        mkPaint("Navarra Blue Metallic", "#1C355E", 0.11f, 0.21f, 0.37f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Glacier White Metallic", "#F1F3F5", 0.95f, 0.95f, 0.96f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Daytona Grey Pearl", "#4E5359", 0.31f, 0.33f, 0.35f, PaintFinish::Pearl, 1.8f),
+        mkPaint("Tango Red Metallic", "#B81D24", 0.72f, 0.11f, 0.14f, PaintFinish::Metallic, 1.2f)
+    });
+    addP("dodge_challenger_2015", "Dodge", "Challenger SRT", "LA", 2015, VehicleBodyType::Coupe, 5.027f, 1.923f, 1.455f, 2.946f, 0.132f, 0.36f, false, {
+        mkPaint("TorRed", "#C1121F", 0.76f, 0.07f, 0.12f, PaintFinish::Solid, 1.9f),
+        mkPaint("Pitch Black", "#141414", 0.08f, 0.08f, 0.08f, PaintFinish::Solid, 2.0f),
+        mkPaint("B5 Blue Pearl", "#1D4E89", 0.11f, 0.31f, 0.54f, PaintFinish::Pearl, 1.5f),
+        mkPaint("Granite Crystal Metallic", "#53565A", 0.33f, 0.34f, 0.35f, PaintFinish::Metallic, 1.6f),
+        mkPaint("White Knuckle", "#F2F2F0", 0.95f, 0.95f, 0.94f, PaintFinish::Solid, 1.4f)
+    });
+    addP("nissan_gtr_nismo", "Nissan", "GT-R NISMO", "R35", 2020, VehicleBodyType::Supercar, 4.690f, 1.895f, 1.370f, 2.780f, 0.110f, 0.35f, false, {
+        mkPaint("Brilliant White Pearl", "#F0F1EE", 0.94f, 0.95f, 0.93f, PaintFinish::Pearl, 2.2f),
+        mkPaint("Jet Black Pearl", "#141518", 0.08f, 0.08f, 0.09f, PaintFinish::Pearl, 1.6f),
+        mkPaint("Ultimate Silver", "#A5AAB0", 0.65f, 0.67f, 0.69f, PaintFinish::Metallic, 1.5f),
+        mkPaint("Vibrant Red", "#C21807", 0.76f, 0.09f, 0.03f, PaintFinish::Solid, 1.3f),
+        mkPaint("Stealth Gray", "#666C73", 0.40f, 0.42f, 0.45f, PaintFinish::Solid, 1.4f)
+    });
+    addP("nissan_skyline_r34", "Nissan", "Skyline GT-R V-Spec", "BNR34", 1999, VehicleBodyType::Coupe, 4.600f, 1.785f, 1.360f, 2.665f, 0.125f, 0.32f, false, {
+        mkPaint("Bayside Blue", "#1A4D8F", 0.10f, 0.30f, 0.56f, PaintFinish::Metallic, 2.6f),
+        mkPaint("White", "#EEF0EC", 0.93f, 0.94f, 0.93f, PaintFinish::Solid, 1.5f),
+        mkPaint("Sonic Silver", "#A8ADB3", 0.66f, 0.68f, 0.70f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Black Pearl", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Pearl, 1.3f),
+        mkPaint("Midnight Purple II", "#2F1B41", 0.18f, 0.11f, 0.25f, PaintFinish::Pearl, 1.0f)
+    });
+    addP("toyota_altezza_trd", "Toyota", "Altezza RS200 TRD", "XE10", 2001, VehicleBodyType::Sedan, 4.400f, 1.720f, 1.410f, 2.670f, 0.135f, 0.31f, true, {
+        mkPaint("Super White II", "#F2F3EF", 0.95f, 0.95f, 0.94f, PaintFinish::Solid, 2.0f),
+        mkPaint("Silver Metallic", "#B3B7BC", 0.70f, 0.72f, 0.74f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Dark Blue Mica", "#1D314F", 0.11f, 0.19f, 0.31f, PaintFinish::Pearl, 1.4f),
+        mkPaint("Black", "#161719", 0.09f, 0.09f, 0.10f, PaintFinish::Solid, 1.4f),
+        mkPaint("Super Red V", "#C1272D", 0.76f, 0.15f, 0.18f, PaintFinish::Solid, 1.0f)
+    });
+
+    // 10 SUVs, MPVs & Pickups
+    addP("mg_hector", "MG", "Hector", "Facelift", 2023, VehicleBodyType::SUV, 4.699f, 1.835f, 1.760f, 2.750f, 0.192f, 0.36f, false, {
+        mkPaint("Candy White", "#F4F5F2", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 2.6f),
+        mkPaint("Glaze Red", "#A81C22", 0.66f, 0.11f, 0.13f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Aurora Silver", "#B8BDC2", 0.72f, 0.74f, 0.76f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Starry Black", "#16171A", 0.09f, 0.09f, 0.10f, PaintFinish::Metallic, 1.7f),
+        mkPaint("Havana Grey", "#5E6368", 0.37f, 0.39f, 0.41f, PaintFinish::Metallic, 1.6f)
+    });
+    addP("maruti_ertiga", "Maruti Suzuki", "Ertiga", "2nd Gen Facelift", 2022, VehicleBodyType::MPV, 4.395f, 1.735f, 1.690f, 2.740f, 0.180f, 0.32f, false, {
+        mkPaint("Pearl Arctic White", "#F3F4F0", 0.95f, 0.96f, 0.94f, PaintFinish::Pearl, 3.0f),
+        mkPaint("Splendid Silver", "#BFC3C7", 0.75f, 0.76f, 0.78f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Magma Grey", "#595D62", 0.35f, 0.36f, 0.38f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Auburn Red", "#8B2428", 0.55f, 0.14f, 0.16f, PaintFinish::Metallic, 1.0f),
+        mkPaint("Prime Oxford Blue", "#203D6E", 0.13f, 0.24f, 0.43f, PaintFinish::Metallic, 1.2f),
+        mkPaint("Dignity Brown", "#4E3A2F", 0.31f, 0.23f, 0.18f, PaintFinish::Metallic, 0.9f),
+        mkPaint("Bluish Black", "#151922", 0.08f, 0.10f, 0.13f, PaintFinish::Metallic, 1.1f)
+    });
+    addP("tata_safari_2021", "Tata", "Safari", "2nd Gen", 2021, VehicleBodyType::SUV, 4.661f, 1.894f, 1.786f, 2.741f, 0.205f, 0.37f, false, {
+        mkPaint("Frost White", "#F2F3F0", 0.95f, 0.95f, 0.94f, PaintFinish::Solid, 2.5f),
+        mkPaint("Daytona Grey", "#55595E", 0.33f, 0.35f, 0.37f, PaintFinish::Metallic, 2.1f),
+        mkPaint("Royal Blue", "#1C3F7A", 0.11f, 0.25f, 0.48f, PaintFinish::Metallic, 1.5f),
+        mkPaint("Stealth Black", "#131416", 0.07f, 0.08f, 0.09f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Supernova Copper", "#9E5130", 0.62f, 0.32f, 0.19f, PaintFinish::Metallic, 0.9f)
+    });
+    addP("bmw_x7", "BMW", "X7", "G07", 2023, VehicleBodyType::SUV, 5.181f, 2.000f, 1.835f, 3.105f, 0.221f, 0.39f, false, {
+        mkPaint("Mineral White", "#F1F2EE", 0.95f, 0.95f, 0.93f, PaintFinish::Metallic, 2.2f),
+        mkPaint("Black Sapphire", "#121316", 0.07f, 0.07f, 0.09f, PaintFinish::Metallic, 2.4f),
+        mkPaint("Dravit Grey", "#4D5054", 0.30f, 0.31f, 0.33f, PaintFinish::Metallic, 1.6f),
+        mkPaint("Tanzanite Blue", "#182848", 0.09f, 0.16f, 0.28f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Phytonic Blue", "#234975", 0.14f, 0.29f, 0.46f, PaintFinish::Metallic, 1.2f)
+    });
+    addP("mercedes_amg_g63", "Mercedes-AMG", "G 63", "W463A", 2022, VehicleBodyType::SUV, 4.873f, 1.984f, 1.966f, 2.890f, 0.241f, 0.39f, false, {
+        mkPaint("Obsidian Black", "#111214", 0.07f, 0.07f, 0.08f, PaintFinish::Metallic, 2.8f),
+        mkPaint("Opalite White", "#F2F3EF", 0.95f, 0.95f, 0.94f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Selenite Grey", "#5F6368", 0.37f, 0.39f, 0.41f, PaintFinish::Metallic, 1.6f),
+        mkPaint("Emerald Green", "#163829", 0.09f, 0.22f, 0.16f, PaintFinish::Metallic, 1.2f),
+        mkPaint("Rubellite Red", "#5E1622", 0.37f, 0.09f, 0.13f, PaintFinish::Metallic, 1.0f)
+    });
+    addP("range_rover_sport", "Land Rover", "Range Rover Sport", "L461", 2023, VehicleBodyType::SUV, 4.946f, 2.047f, 1.820f, 2.997f, 0.216f, 0.39f, false, {
+        mkPaint("Fuji White", "#F4F5F2", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 2.3f),
+        mkPaint("Santorini Black", "#121315", 0.07f, 0.07f, 0.08f, PaintFinish::Metallic, 2.2f),
+        mkPaint("Carpathian Grey", "#494D52", 0.29f, 0.30f, 0.32f, PaintFinish::Metallic, 1.6f),
+        mkPaint("Giola Green", "#334A42", 0.20f, 0.29f, 0.26f, PaintFinish::Metallic, 1.1f),
+        mkPaint("Varesine Blue", "#23395B", 0.14f, 0.22f, 0.36f, PaintFinish::Metallic, 1.2f)
+    });
+    addP("toyota_alphard_2025", "Toyota", "Alphard", "AH40", 2025, VehicleBodyType::MPV, 4.995f, 1.850f, 1.935f, 3.000f, 0.160f, 0.35f, false, {
+        mkPaint("Platinum White Pearl", "#F2F2ED", 0.95f, 0.95f, 0.93f, PaintFinish::Pearl, 3.0f),
+        mkPaint("Black", "#121315", 0.07f, 0.07f, 0.08f, PaintFinish::Solid, 2.4f),
+        mkPaint("Noble Grey", "#666B70", 0.40f, 0.42f, 0.44f, PaintFinish::Metallic, 1.3f),
+        mkPaint("Elegant Gold", "#BFA882", 0.75f, 0.66f, 0.51f, PaintFinish::Metallic, 1.0f)
+    });
+    addP("toyota_innova_zenix_2023", "Toyota", "Innova Zenix", "AG10", 2023, VehicleBodyType::MPV, 4.755f, 1.850f, 1.795f, 2.850f, 0.185f, 0.35f, false, {
+        mkPaint("Platinum White Pearl Mica", "#F2F2ED", 0.95f, 0.95f, 0.93f, PaintFinish::Pearl, 2.8f),
+        mkPaint("Attitude Black Mica", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Silver Metallic", "#B7BCC1", 0.72f, 0.74f, 0.76f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Gray Metallic", "#5D6267", 0.36f, 0.38f, 0.40f, PaintFinish::Metallic, 1.6f),
+        mkPaint("Dark Steel Mica", "#363E4A", 0.21f, 0.24f, 0.29f, PaintFinish::Metallic, 1.2f)
+    });
+    addP("toyota_hilux_2022", "Toyota", "Hilux", "AN120/130", 2022, VehicleBodyType::Pickup, 5.325f, 1.855f, 1.815f, 3.085f, 0.216f, 0.38f, false, {
+        mkPaint("Emotional Red", "#B31922", 0.70f, 0.10f, 0.13f, PaintFinish::Metallic, 1.4f),
+        mkPaint("White Pearl", "#F3F4F0", 0.95f, 0.96f, 0.94f, PaintFinish::Pearl, 2.8f),
+        mkPaint("Attitude Black", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Silver Metallic", "#B8BDC2", 0.72f, 0.74f, 0.76f, PaintFinish::Metallic, 1.9f),
+        mkPaint("Grey Metallic", "#585D63", 0.35f, 0.36f, 0.39f, PaintFinish::Metallic, 1.6f)
+    });
+    addP("toyota_tacoma_2024", "Toyota", "Tacoma", "N400", 2024, VehicleBodyType::Pickup, 5.385f, 1.979f, 1.872f, 3.350f, 0.240f, 0.39f, false, {
+        mkPaint("Ice Cap White", "#F4F5F2", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 2.4f),
+        mkPaint("Underground Grey", "#4D5156", 0.30f, 0.32f, 0.34f, PaintFinish::Solid, 1.8f),
+        mkPaint("Celestial Silver", "#BFC4C9", 0.75f, 0.77f, 0.79f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Supersonic Red", "#C11B24", 0.76f, 0.11f, 0.14f, PaintFinish::Metallic, 1.3f),
+        mkPaint("Terra", "#8C3B2B", 0.55f, 0.23f, 0.17f, PaintFinish::Solid, 1.0f)
+    });
+
+    // 14 City, Taxi, Bus, Bike & Emergency
+    addP("ford_mondeo_taxi", "Ford", "Mondeo City Taxi", "CD391", 2019, VehicleBodyType::Taxi, 4.871f, 1.852f, 1.482f, 2.850f, 0.145f, 0.33f, false, {
+        mkPaint("Taxi Yellow", "#F5C400", 0.96f, 0.77f, 0.00f, PaintFinish::Gloss, 3.0f),
+        mkPaint("Signal Amber", "#E6A800", 0.90f, 0.66f, 0.00f, PaintFinish::Gloss, 1.0f)
+    });
+    addP("chevrolet_malibu_taxi", "Chevrolet", "Malibu Taxi", "V400", 2020, VehicleBodyType::Taxi, 4.933f, 1.854f, 1.466f, 2.829f, 0.140f, 0.33f, false, {
+        mkPaint("Cab Yellow", "#F2B800", 0.95f, 0.72f, 0.00f, PaintFinish::Gloss, 3.0f),
+        mkPaint("Warm Ochre", "#E0A500", 0.88f, 0.65f, 0.00f, PaintFinish::Solid, 1.0f)
+    });
+    addP("indian_auto_rickshaw", "Bajaj", "RE Auto-Rickshaw", "Compact 4S", 2022, VehicleBodyType::AutoRickshaw, 2.635f, 1.300f, 1.710f, 2.000f, 0.170f, 0.21f, true, {
+        mkPaint("Eco Green & Yellow", "#1A9438", 0.10f, 0.58f, 0.22f, PaintFinish::Solid, 3.0f),
+        mkPaint("Black & Yellow", "#1B1C1E", 0.11f, 0.11f, 0.12f, PaintFinish::Solid, 1.5f),
+        mkPaint("CNG Green", "#1F8A4C", 0.12f, 0.54f, 0.30f, PaintFinish::Solid, 1.2f)
+    });
+    addP("laksana_sr2_bus", "Laksana", "Legacy SR2 Coach Bus", "HD Prime", 2021, VehicleBodyType::Bus, 12.000f, 2.500f, 3.700f, 6.000f, 0.250f, 0.50f, true, {
+        mkPaint("Intercity Blue", "#2461BD", 0.14f, 0.38f, 0.74f, PaintFinish::Gloss, 2.0f),
+        mkPaint("Fleet White", "#F0F2F5", 0.94f, 0.95f, 0.96f, PaintFinish::Solid, 1.8f),
+        mkPaint("Express Red", "#C2272D", 0.76f, 0.15f, 0.18f, PaintFinish::Gloss, 1.2f)
+    });
+    addP("kawasaki_ninja_bike", "Kawasaki", "Ninja ZX-10R", "ZXT02L", 2022, VehicleBodyType::Motorcycle, 2.085f, 0.750f, 1.185f, 1.450f, 0.135f, 0.31f, false, {
+        mkPaint("Lime Green", "#2ECC2E", 0.18f, 0.80f, 0.18f, PaintFinish::Gloss, 2.6f),
+        mkPaint("Metallic Diablo Black", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Pearl Robotic White", "#EEF0F2", 0.93f, 0.94f, 0.95f, PaintFinish::Pearl, 1.1f)
+    });
+    addP("maruti_alto_800", "Maruti Suzuki", "Alto 800", "2nd Gen", 2021, VehicleBodyType::Hatchback, 3.445f, 1.515f, 1.475f, 2.360f, 0.160f, 0.27f, false, {
+        mkPaint("Solid White", "#F5F6F3", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 3.2f),
+        mkPaint("Silky Silver", "#C4C8CC", 0.77f, 0.78f, 0.80f, PaintFinish::Metallic, 2.2f),
+        mkPaint("Granite Grey", "#5F6469", 0.37f, 0.39f, 0.41f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Uptown Red", "#B82026", 0.72f, 0.13f, 0.15f, PaintFinish::Solid, 1.2f),
+        mkPaint("Cerulean Blue", "#2B6DA8", 0.17f, 0.43f, 0.66f, PaintFinish::Metallic, 1.1f),
+        mkPaint("Mojito Green", "#5E9E35", 0.37f, 0.62f, 0.21f, PaintFinish::Metallic, 0.7f)
+    });
+    addP("tata_tiago", "Tata", "Tiago", "Facelift", 2022, VehicleBodyType::Hatchback, 3.765f, 1.677f, 1.535f, 2.400f, 0.170f, 0.29f, false, {
+        mkPaint("Pristine White", "#F3F4F1", 0.95f, 0.96f, 0.95f, PaintFinish::Solid, 2.6f),
+        mkPaint("Daytona Grey", "#555A5F", 0.33f, 0.35f, 0.37f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Flame Red", "#C9242B", 0.79f, 0.14f, 0.17f, PaintFinish::Metallic, 1.4f),
+        mkPaint("Arizona Blue", "#1D4E89", 0.11f, 0.31f, 0.54f, PaintFinish::Metallic, 1.4f)
+    });
+    addP("maruti_swift", "Maruti Suzuki", "Swift", "3rd Gen", 2022, VehicleBodyType::Hatchback, 3.845f, 1.735f, 1.530f, 2.450f, 0.163f, 0.30f, false, {
+        mkPaint("Pearl Arctic White", "#F3F4F0", 0.95f, 0.96f, 0.94f, PaintFinish::Pearl, 2.8f),
+        mkPaint("Sizzling Red", "#C81E24", 0.78f, 0.12f, 0.14f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Splendid Silver", "#BFC3C7", 0.75f, 0.76f, 0.78f, PaintFinish::Metallic, 1.9f),
+        mkPaint("Magma Grey", "#585D63", 0.35f, 0.36f, 0.39f, PaintFinish::Metallic, 1.7f),
+        mkPaint("Luster Blue", "#1F4F8C", 0.12f, 0.31f, 0.55f, PaintFinish::Metallic, 1.3f)
+    });
+    addP("nissan_march_12sr", "Nissan", "March 12SR", "K12", 2008, VehicleBodyType::Hatchback, 3.725f, 1.660f, 1.525f, 2.430f, 0.135f, 0.29f, false, {
+        mkPaint("White Pearl", "#F2F3EF", 0.95f, 0.95f, 0.94f, PaintFinish::Pearl, 2.2f),
+        mkPaint("Brilliant Silver", "#C0C5CA", 0.75f, 0.77f, 0.79f, PaintFinish::Metallic, 2.0f),
+        mkPaint("Super Black", "#141517", 0.08f, 0.08f, 0.09f, PaintFinish::Solid, 1.4f),
+        mkPaint("Burning Red", "#B82026", 0.72f, 0.13f, 0.15f, PaintFinish::Solid, 1.2f),
+        mkPaint("Pacific Blue", "#255B8C", 0.15f, 0.36f, 0.55f, PaintFinish::Metallic, 1.3f)
+    });
+    addP("toyota_corolla_2017", "Toyota", "Corolla", "E170", 2017, VehicleBodyType::Sedan, 4.620f, 1.775f, 1.455f, 2.700f, 0.150f, 0.32f, false, {
+        mkPaint("Super White", "#F4F5F2", 0.96f, 0.96f, 0.95f, PaintFinish::Solid, 2.8f),
+        mkPaint("Classic Silver", "#BCC1C6", 0.74f, 0.76f, 0.78f, PaintFinish::Metallic, 2.3f),
+        mkPaint("Slate Metallic", "#5D646B", 0.36f, 0.39f, 0.42f, PaintFinish::Metallic, 1.8f),
+        mkPaint("Black Sand Pearl", "#161719", 0.09f, 0.09f, 0.10f, PaintFinish::Pearl, 1.7f),
+        mkPaint("Barcelona Red", "#A81E24", 0.66f, 0.12f, 0.14f, PaintFinish::Metallic, 1.2f)
+    });
+    addP("nissan_gtr_patrol", "Nissan", "GT-R Patrol", "R35 Police", 2013, VehicleBodyType::Emergency, 4.670f, 1.895f, 1.370f, 2.780f, 0.110f, 0.35f, false, {
+        mkPaint("Patrol Navy & White", "#19243D", 0.10f, 0.14f, 0.24f, PaintFinish::Gloss, 1.0f)
+    });
+    addP("lexus_lfa_patrol", "Lexus", "LFA Patrol", "LFA10 Police", 2012, VehicleBodyType::Emergency, 4.505f, 1.895f, 1.220f, 2.605f, 0.110f, 0.34f, false, {
+        mkPaint("Patrol Royal Blue", "#192947", 0.10f, 0.16f, 0.28f, PaintFinish::Gloss, 1.0f)
+    });
+    addP("shelby_gt500_patrol", "Ford", "Shelby GT500 Patrol", "S550 Police", 2020, VehicleBodyType::Emergency, 4.813f, 1.943f, 1.379f, 2.720f, 0.120f, 0.35f, false, {
+        mkPaint("Interceptor Dark Blue", "#172138", 0.09f, 0.13f, 0.22f, PaintFinish::Gloss, 1.0f)
+    });
+    addP("city_ambulance_108", "Force", "Traveller 108 Ambulance", "Emergency Van", 2021, VehicleBodyType::Emergency, 5.050f, 1.880f, 2.450f, 3.050f, 0.180f, 0.38f, true, {
+        mkPaint("Emergency White", "#F5F5FA", 0.96f, 0.96f, 0.98f, PaintFinish::Solid, 1.0f)
+    });
 }
 
 // ============================================================================
@@ -916,6 +1163,7 @@ void DriveVerseGame::buildLights() {
 // ============================================================================
 void DriveVerseGame::spawnVehicles() {
     vehicles_.reserve(catalog_.size());
+    std::string lastPickedHex;
     for (size_t i = 0; i < catalog_.size(); ++i) {
         const VehicleSpec& spec = catalog_[i];
         VehicleInstance v;
@@ -944,6 +1192,38 @@ void DriveVerseGame::spawnVehicles() {
             v.aiTargetSpeedKmh = std::min(55.0f, spec.topSpeedKmh * 0.45f);
             v.isTrafficAI = true;
             v.offeringLift = (i % 3 == 0);
+            if (v.isTrafficAI) {
+                if (const TrafficVehicleProfile* p = findTrafficProfile(spec.id)) {
+                    v.hasTrafficIdentity = true;
+                    v.trafficDimensions = {p->widthM, p->heightM, p->lengthM};
+                    v.trafficWheelbaseM = p->wheelbaseM;
+                    v.trafficGroundClearanceM = p->groundClearanceM;
+                    v.trafficWheelRadiusM = p->wheelRadiusM;
+                    if (!p->factoryPaints.empty()) {
+                        float totalWeight = 0.0f;
+                        for (const auto& opt : p->factoryPaints) {
+                            if (p->factoryPaints.size() > 1 && opt.hexCode == lastPickedHex) continue;
+                            totalWeight += opt.marketWeight;
+                        }
+                        const uint32_t seed = static_cast<uint32_t>(i * 2654435761u + 1013904223u);
+                        float roll = (static_cast<float>(seed % 10000u) / 10000.0f) * totalWeight;
+                        const FactoryPaintOption* chosen = &p->factoryPaints[0];
+                        for (const auto& opt : p->factoryPaints) {
+                            if (p->factoryPaints.size() > 1 && opt.hexCode == lastPickedHex) continue;
+                            roll -= opt.marketWeight;
+                            if (roll <= 0.0f) { chosen = &opt; break; }
+                        }
+                        v.trafficPaintColor = chosen->rgb;
+                        v.trafficPaintRoughness = chosen->roughness;
+                        v.trafficPaintMetallic = chosen->metallic;
+                        v.trafficPaintClearcoat = chosen->clearcoat;
+                        v.trafficPaintFinish = chosen->finish;
+                        v.trafficPaintName = chosen->name;
+                        v.trafficPaintHex = chosen->hexCode;
+                        lastPickedHex = chosen->hexCode;
+                    }
+                }
+            }
         }
 
         if (spec.isPolice && police_.patrolVehicleIndex < 0) {
@@ -1605,8 +1885,9 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         v.position = v.position + v.velocity * dt;
         v.position.y = worldGroundHeight(v.position);
         const VehicleSpec& spec = catalog_[static_cast<size_t>(v.specIndex)];
+        const Vec3 dims = (v.isTrafficAI && !v.isPlayerControlled && v.hasTrafficIdentity) ? v.trafficDimensions : spec.dimensions;
         if (StaticMesh* hitBuilding = findOverlappingBuilding(staticMeshes_, v.position,
-                             spec.dimensions.x * 0.5f, spec.dimensions.z * 0.5f)) {
+                dims.x * 0.5f, dims.z * 0.5f)) {
             const float impactSpeed = std::abs(v.speedKmh);
             applyVehicleCrashDamage(i, {0.0f, 0.0f, v.isReversing ? -1.0f : 1.0f}, clampf(impactSpeed * 0.25f, 2.5f, 22.0f));
             if (impactSpeed >= 24.0f) {
@@ -2906,7 +3187,16 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     //    chrome front grille, 4 rubber/alloy wheels, headlights, brake lights & articulated doors
     const float cc = graphics_.clearcoatEnabled ? 0.95f : 0.0f;
     for (const auto& v : vehicles_) {
+        if (v.specIndex < 0 || static_cast<size_t>(v.specIndex) >= catalog_.size()) continue;
         const VehicleSpec& spec = catalog_[v.specIndex];
+        const bool useTraffic = v.isTrafficAI && !v.isPlayerControlled && v.hasTrafficIdentity;
+        const Vec3 dims = useTraffic ? v.trafficDimensions : spec.dimensions;
+        const Vec3 bodyColor = useTraffic ? v.trafficPaintColor : spec.color;
+        const float bodyRough = useTraffic ? v.trafficPaintRoughness : 0.16f;
+        const float bodyMetal = useTraffic ? v.trafficPaintMetallic : 0.72f;
+        const float bodyCoat = useTraffic ? (graphics_.clearcoatEnabled ? v.trafficPaintClearcoat : 0.0f) : cc;
+        const float wheelR = useTraffic ? v.trafficWheelRadiusM : 0.34f;
+        const float groundClear = useTraffic ? v.trafficGroundClearanceM : 0.18f;
         auto pushVehicleBox = [&](RenderBoxInstance box, bool overlay = false) {
             box.assetFile = spec.assetFile;
             box.assetOverlay = overlay;
@@ -2925,10 +3215,10 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
         // Lower clearcoat chassis body
         pushVehicleBox({
-            toWorld({0.0f, spec.dimensions.y * 0.36f + 0.18f, 0.0f}),
-            {spec.dimensions.x, spec.dimensions.y * 0.56f, spec.dimensions.z},
-            v.yawRad, spec.color, 0.16f, 0.72f, 0.0f, 0.0f,
-            MaterialType4K::CarClearcoat4K, cc
+            toWorld({0.0f, dims.y * 0.36f + groundClear, 0.0f}),
+            {dims.x, dims.y * 0.56f, dims.z},
+            v.yawRad, bodyColor, bodyRough, bodyMetal, 0.0f, 0.0f,
+            MaterialType4K::CarClearcoat4K, bodyCoat
         });
         // Upper tinted glass greenhouse / cabin
         pushVehicleBox({
@@ -2947,7 +3237,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
         // 4 Independent rubber-tread wheels + alloy rims
         float wx = spec.dimensions.x * 0.48f;
-        float wz = spec.dimensions.z * 0.31f;
+        const float wz = useTraffic ? (v.trafficWheelbaseM * 0.5f) : (dims.z * 0.31f);
         const Vec3 wheelOffsets[4] = {
             { wx, 0.34f,  wz}, {-wx, 0.34f,  wz},
             { wx, 0.34f, -wz}, {-wx, 0.34f, -wz}
