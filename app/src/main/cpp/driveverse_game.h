@@ -274,6 +274,56 @@ enum class DriveSide : uint8_t {
     Center
 };
 
+enum class PaintFinish : uint8_t {
+    Solid = 0,
+    Metallic = 1,
+    Pearl = 2,
+    Gloss = 3
+};
+
+enum class VehicleBodyType : uint8_t {
+    Hatchback,
+    Sedan,
+    SUV,
+    MPV,
+    Pickup,
+    Coupe,
+    Supercar,
+    Taxi,
+    Bus,
+    AutoRickshaw,
+    Motorcycle,
+    Emergency
+};
+
+struct FactoryPaintOption {
+    std::string name;
+    std::string hexCode;
+    Vec3 rgb{0.85f, 0.85f, 0.85f};
+    PaintFinish finish = PaintFinish::Metallic;
+    float roughness = 0.16f;
+    float metallic = 0.72f;
+    float clearcoat = 0.95f;
+    float marketWeight = 1.0f;
+};
+
+struct TrafficVehicleProfile {
+    std::string specId;
+    std::string make;
+    std::string model;
+    std::string generation;
+    int modelYear = 2022;
+    VehicleBodyType bodyType = VehicleBodyType::Sedan;
+    float lengthM = 4.50f;
+    float widthM = 1.80f;
+    float heightM = 1.48f;
+    float wheelbaseM = 2.70f;
+    float groundClearanceM = 0.16f;
+    float wheelRadiusM = 0.34f;
+    bool dimensionsEstimated = false;
+    std::vector<FactoryPaintOption> factoryPaints;
+};
+
 struct VehicleSpec {
     std::string id;
     std::string displayName;
@@ -372,6 +422,18 @@ struct VehicleInstance {
     float lastCrashImpulse = 0.0f;
     bool sirenActive = false;
     float sirenPhase = 0.0f;
+    bool hasTrafficIdentity = false;
+    Vec3 trafficDimensions{0.0f, 0.0f, 0.0f};
+    float trafficWheelbaseM = 0.0f;
+    float trafficGroundClearanceM = 0.0f;
+    float trafficWheelRadiusM = 0.34f;
+    Vec3 trafficPaintColor{1.0f, 1.0f, 1.0f};
+    float trafficPaintRoughness = 0.16f;
+    float trafficPaintMetallic = 0.72f;
+    float trafficPaintClearcoat = 0.95f;
+    PaintFinish trafficPaintFinish = PaintFinish::Metallic;
+    std::string trafficPaintName;
+    std::string trafficPaintHex;
 };
 
 // ============================================================================
@@ -642,6 +704,8 @@ public:
     void computeCameraMatrices(float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const;
 
     const std::vector<VehicleSpec>& vehicleCatalog() const { return catalog_; }
+    const std::vector<TrafficVehicleProfile>& trafficDatabase() const { return trafficDatabase_; }
+    const TrafficVehicleProfile* findTrafficProfile(const std::string& specId) const;
     const std::vector<VehicleInstance>& vehicles() const { return vehicles_; }
     std::vector<VehicleInstance>& vehiclesMutable() { return vehicles_; }
     const std::vector<StaticMesh>& staticMeshes() const { return staticMeshes_; }
@@ -671,6 +735,7 @@ public:
 
 private:
     void buildVehicleCatalog();
+    void buildTrafficVehicleDatabase();
     void buildStaticCityWorld();
     void buildLights();
     void spawnVehicles();
@@ -698,6 +763,7 @@ private:
     void updateChaseCamera(float dt);
 
     std::vector<VehicleSpec> catalog_;
+    std::vector<TrafficVehicleProfile> trafficDatabase_;
     std::vector<VehicleInstance> vehicles_;
     std::vector<StaticMesh> staticMeshes_;
     std::vector<DebrisChunk> debris_;
