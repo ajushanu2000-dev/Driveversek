@@ -1378,7 +1378,7 @@ bool VulkanRenderer::createTextureResources() {
     samplerCI.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerCI.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerCI.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    samplerCI.mipLodBias = -0.35f;
+    samplerCI.mipLodBias = 0.0f;
     samplerCI.maxLod = VK_LOD_CLAMP_NONE;
     samplerCI.anisotropyEnable = samplerAnisotropySupported_ ? VK_TRUE : VK_FALSE;
     samplerCI.maxAnisotropy = samplerAnisotropySupported_
@@ -1923,6 +1923,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
 void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
                                  const MobilePhoneUiState& phoneUi) {
     if (!initialized_) return;
+    if (swapchainExtent_.width == 0 || swapchainExtent_.height == 0) return;
 
     VkFence frameFence = inFlightFences_[currentFrame_];
     vkWaitForFences(device_, 1, &frameFence, VK_TRUE, UINT64_MAX);
@@ -2068,9 +2069,9 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             ++nyBlvdDrawn;
         }
         const Vec3 modelScale{
-            box.scale.x / model->second.targetDimensions.x,
-            box.scale.y / model->second.targetDimensions.y,
-            box.scale.z / model->second.targetDimensions.z
+            box.scale.x / std::max(0.001f, model->second.targetDimensions.x),
+            box.scale.y / std::max(0.001f, model->second.targetDimensions.y),
+            box.scale.z / std::max(0.001f, model->second.targetDimensions.z)
         };
         const Mat4 modelTransform = Mat4::translateRotateScale(box.position, box.yawRad,
                                                                 modelScale);
@@ -2125,15 +2126,17 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
         const auto model = gltfModels_.find(spec.assetFile);
         if (model == gltfModels_.end()) continue;
-        const Vec3 modelCenter = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.5f, 0.0f};
+        const bool useTraffic = vehicle.isTrafficAI && !vehicle.isPlayerControlled && vehicle.hasTrafficIdentity;
+        const Vec3 vDims = useTraffic ? vehicle.trafficDimensions : spec.dimensions;
+        const Vec3 modelCenter = vehicle.position + Vec3{0.0f, vDims.y * 0.5f, 0.0f};
         if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 8 || length(modelCenter - camPos) > 65.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
-                             length(spec.dimensions) * 0.5f)) continue;
+                             length(vDims) * 0.5f)) continue;
         if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
         const Vec3 modelScale{
-            spec.dimensions.x / model->second.targetDimensions.x,
-            spec.dimensions.y / model->second.targetDimensions.y,
-            spec.dimensions.z / model->second.targetDimensions.z
+            vDims.x / std::max(0.001f, model->second.targetDimensions.x),
+            vDims.y / std::max(0.001f, model->second.targetDimensions.y),
+            vDims.z / std::max(0.001f, model->second.targetDimensions.z)
         };
         const Mat4 modelTransform = Mat4::translateRotateScale(modelCenter, vehicle.yawRad,
                                                                 modelScale);
@@ -2167,20 +2170,35 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             float cr = primitive.baseColor[0];
             float cg = primitive.baseColor[1];
             float cb = primitive.baseColor[2];
-            if (!primitive.isWheel && primitive.textureSet == fallbackTextureSet_) {
-                const float maxC = std::max({cr, cg, cb});
-                const float minC = std::min({cr, cg, cb});
-                if (maxC > 0.55f && (maxC - minC) < 0.14f && primitive.metallic < 0.85f) {
-                    cr *= spec.color.x;
-                    cg *= spec.color.y;
-                    cb *= spec.color.z;
+            float cRoughness = primitive.roughness;
+            float cMetallic = primitive.metallic;
+            if (!primitive.isWheel) {
+                if (useTraffic) {
+                    const float maxC = std::max({cr, cg, cb});
+                    const float minC = std::min({cr, cg, cb});
+                    if (primitive.textureSet == fallbackTextureSet_ ||
+                        (maxC > 0.15f && (maxC - minC) < 0.25f && primitive.metallic < 0.85f)) {
+                        cr = vehicle.trafficPaintColor.x;
+                        cg = vehicle.trafficPaintColor.y;
+                        cb = vehicle.trafficPaintColor.z;
+                        cRoughness = vehicle.trafficPaintRoughness;
+                        cMetallic = vehicle.trafficPaintMetallic;
+                    }
+                } else if (primitive.textureSet == fallbackTextureSet_) {
+                    const float maxC = std::max({cr, cg, cb});
+                    const float minC = std::min({cr, cg, cb});
+                    if (maxC > 0.55f && (maxC - minC) < 0.14f && primitive.metallic < 0.85f) {
+                        cr *= spec.color.x;
+                        cg *= spec.color.y;
+                        cb *= spec.color.z;
+                    }
                 }
             }
             pc.albedoRoughness[0] = cr;
             pc.albedoRoughness[1] = cg;
             pc.albedoRoughness[2] = cb;
-            pc.albedoRoughness[3] = primitive.roughness;
-            pc.metallicEmissiveWindTime[0] = primitive.metallic;
+            pc.albedoRoughness[3] = cRoughness;
+            pc.metallicEmissiveWindTime[0] = cMetallic;
             pc.metallicEmissiveWindTime[1] = primitive.emissive;
                 pc.metallicEmissiveWindTime[2] = primitive.isWheel ? 0.0f : clampf((100.0f - vehicle.health) * 0.01f, 0.0f, 1.0f);
             pc.metallicEmissiveWindTime[3] = elapsedTime;
