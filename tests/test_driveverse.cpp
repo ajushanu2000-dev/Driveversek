@@ -304,8 +304,9 @@ int main() {
     if (game.player().activeVehicleIndex >= 0) {
         assert(game.enterOrExitNearestVehicle());
     }
-    std::vector<RenderBoxInstance> boxes;
-    game.buildRenderInstances(boxes);
+    std::vector<RenderBoxInstance> boxes; const Vec3 savedPos = game.player().position; game.playerMutable().position = {0.0f, 0.0f, 0.0f};
+    
+    game.buildRenderInstances(boxes); game.playerMutable().position = savedPos;
     assert(boxes.size() > 500);
     std::set<std::string> vehicleModelAssets;
     for (const RenderBoxInstance& box : boxes) {
