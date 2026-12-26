@@ -544,8 +544,8 @@ int main() {
                 foundTerrain = true;
                 assert(m.scale.x >= 22000.0f && m.scale.z >= 22000.0f);
             }
-            if (m.name.find("NorthAlpineObservatory") != std::string::npos ||
-                m.name.find("EastContainerPort") != std::string::npos) {
+            if (m.zone == "NorthAlpineObservatory" ||
+                m.zone == "EastContainerPort") {
                 foundOuterDistrict = true;
             }
         }
