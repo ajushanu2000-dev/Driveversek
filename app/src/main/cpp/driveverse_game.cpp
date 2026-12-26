@@ -11,6 +11,7 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kKmhToMps = 1.0f / 3.6f;
 constexpr float kMpsToKmh = 3.6f;
+constexpr float kWorldHalfExtent = 11200.0f; // 22.4 km x 22.4 km = 501.76 km^2 open world
 
 float worldGroundHeight(const Vec3& position) {
     // Cathedral & Minecraft City dirt plateau across the river
@@ -24,6 +25,14 @@ float worldGroundHeight(const Vec3& position) {
         if (position.x >= 195.0f && position.x <= 265.0f) return 2.0f;
         if (position.x > 265.0f && position.x <= 285.0f) {
             return 2.0f - (position.x - 265.0f) * 0.04f;
+        }
+    }
+    // North Alpine Observatory elevated plateau with smooth drivable ramp from z = -2000 to -2200
+    if (std::fabs(position.x) <= 500.0f) {
+        if (position.z <= -2200.0f && position.z >= -3200.0f) return 6.0f;
+        if (position.z < -2000.0f && position.z > -2200.0f) {
+            const float t = (-2000.0f - position.z) / 200.0f;
+            return -0.05f + t * 6.05f;
         }
     }
     return -0.05f;
@@ -627,7 +636,7 @@ void DriveVerseGame::buildStaticCityWorld() {
     };
 
     push("City_Continuous_Terrain", "Terrain", MeshKind::Ground,
-         {0.0f, -0.85f, -180.0f}, {3000.0f, 1.60f, 3000.0f},
+       {0.0f, -0.85f, 0.0f}, {22400.0f, 1.60f, 22400.0f},
          {0.12f, 0.14f, 0.16f}, 0.82f, 0.12f);
     push("Vice_Ocean_Golden_Beach", "ViceBeachfront", MeshKind::Sand,
          {0.0f, -0.10f, 320.0f}, {360.0f, 0.12f, 150.0f},
@@ -1132,6 +1141,109 @@ const float cz = 85.0f + static_cast<float>(k / 4) * 9.5f;
 push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::CupmarkedStone,
 {cx, 1.4f, cz}, {2.6f, 2.8f, 6.2f}, cargoColors[k % 3], 0.55f, 0.45f);
 }
+
+    // === 500 KM^2 REGIONAL EXPRESSWAYS & 6 OUTER BIOME DISTRICTS ===
+    const Vec3 hwyColor{0.06f, 0.08f, 0.12f};
+    // 4 Cardinal Asphalt Expressways (22m wide, non-solid road surface strips)
+    push("Expressway_North", "RegionalHighway", MeshKind::Road, {0.0f, 0.01f, -5150.0f}, {22.0f, 0.08f, 9300.0f}, hwyColor, 0.28f, 0.30f);
+    push("Expressway_South", "RegionalHighway", MeshKind::Road, {0.0f, 0.01f, 5200.0f}, {22.0f, 0.08f, 9200.0f}, hwyColor, 0.28f, 0.30f);
+    push("Expressway_East", "RegionalHighway", MeshKind::Road, {5175.0f, 0.01f, 0.0f}, {9250.0f, 0.08f, 22.0f}, hwyColor, 0.28f, 0.30f);
+    push("Expressway_West", "RegionalHighway", MeshKind::Road, {-5225.0f, 0.01f, 0.0f}, {9150.0f, 0.08f, 22.0f}, hwyColor, 0.28f, 0.30f);
+    // 4 Outer Ring Highway segments at +/-5200m
+    push("RingHighway_North", "RegionalHighway", MeshKind::Road, {0.0f, 0.01f, -5200.0f}, {10400.0f, 0.08f, 22.0f}, hwyColor, 0.28f, 0.30f);
+    push("RingHighway_South", "RegionalHighway", MeshKind::Road, {0.0f, 0.01f, 5200.0f}, {10400.0f, 0.08f, 22.0f}, hwyColor, 0.28f, 0.30f);
+    push("RingHighway_East", "RegionalHighway", MeshKind::Road, {5200.0f, 0.01f, 0.0f}, {22.0f, 0.08f, 10400.0f}, hwyColor, 0.28f, 0.30f);
+    push("RingHighway_West", "RegionalHighway", MeshKind::Road, {-5200.0f, 0.01f, 0.0f}, {22.0f, 0.08f, 10400.0f}, hwyColor, 0.28f, 0.30f);
+
+    // a. NorthAlpineObservatory (x=0, z=-2600, elevated plateau y=worldGroundHeight)
+    const float obsY = worldGroundHeight({0.0f, 0.0f, -2600.0f});
+    push("Alpine_Terrace", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {0.0f, obsY + 0.25f, -2600.0f}, {90.0f, 0.50f, 90.0f}, {0.62f, 0.64f, 0.68f}, 0.85f, 0.05f);
+    push("Alpine_Guardrail_S", "NorthAlpineObservatory", MeshKind::CupmarkedStone, {0.0f, obsY + 0.9f, -2555.0f}, {86.0f, 1.2f, 1.2f}, {0.72f, 0.74f, 0.78f}, 0.75f, 0.15f);
+    push("Alpine_Observatory_Base", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 8.0f, -2600.0f}, {26.0f, 16.0f, 26.0f}, {0.86f, 0.88f, 0.92f}, 0.38f, 0.30f);
+    push("Alpine_Observatory_Tower", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 22.0f, -2600.0f}, {18.0f, 14.0f, 18.0f}, {0.92f, 0.94f, 0.97f}, 0.24f, 0.65f);
+    push("Alpine_Observatory_Dome", "NorthAlpineObservatory", MeshKind::Landmark, {0.0f, obsY + 32.0f, -2600.0f}, {15.0f, 9.0f, 15.0f}, {0.84f, 0.88f, 0.94f}, 0.18f, 0.85f);
+    for (int i = 0; i < 10; ++i) {
+        const float px = -65.0f + static_cast<float>(i % 5) * 32.0f;
+        const float pz = (i < 5) ? -2535.0f : -2665.0f;
+        const float py = worldGroundHeight({px, 0.0f, pz});
+        push("Alpine_Pine_" + std::to_string(i + 1), "NorthAlpineObservatory", MeshKind::ForestTree, {px, py + 5.5f, pz}, {3.2f, 11.0f, 3.2f}, {0.10f, 0.28f, 0.14f}, 0.90f, 0.0f, 0.18f);
+    }
+
+    // b. EastContainerPort (x=2400, z=0)
+    push("Port_Pier_Slab", "EastContainerPort", MeshKind::CupmarkedStone, {2400.0f, 0.20f, 0.0f}, {220.0f, 0.40f, 260.0f}, {0.42f, 0.44f, 0.46f}, 0.86f, 0.08f);
+    for (int g = 0; g < 3; ++g) {
+        const float gz = -75.0f + static_cast<float>(g) * 75.0f;
+        const std::string tag = std::to_string(g + 1);
+        push("Port_GantryLegA_" + tag, "EastContainerPort", MeshKind::Landmark, {2465.0f, 16.0f, gz - 12.0f}, {2.6f, 32.0f, 2.6f}, {0.86f, 0.24f, 0.14f}, 0.45f, 0.65f);
+        push("Port_GantryLegB_" + tag, "EastContainerPort", MeshKind::Landmark, {2465.0f, 16.0f, gz + 12.0f}, {2.6f, 32.0f, 2.6f}, {0.86f, 0.24f, 0.14f}, 0.45f, 0.65f);
+        push("Port_GantryBoom_" + tag, "EastContainerPort", MeshKind::Landmark, {2475.0f, 33.0f, gz}, {48.0f, 2.8f, 4.2f}, {0.90f, 0.30f, 0.16f}, 0.42f, 0.68f);
+    }
+    const Vec3 portColors[4] = {{0.82f, 0.16f, 0.14f}, {0.14f, 0.42f, 0.78f}, {0.90f, 0.66f, 0.12f}, {0.16f, 0.56f, 0.36f}};
+    for (int c = 0; c < 12; ++c) {
+        const float cx = 2350.0f + static_cast<float>(c % 3) * 16.0f;
+        const float cz = -60.0f + static_cast<float>((c / 3) % 2) * 36.0f;
+        const float cy = 1.6f + static_cast<float>(c / 6) * 2.9f;
+        push("Port_Container_" + std::to_string(c + 1), "EastContainerPort", MeshKind::CupmarkedStone, {cx, cy, cz}, {12.0f, 2.8f, 3.0f}, portColors[c % 4], 0.58f, 0.42f);
+    }
+    push("Port_Lighthouse_Tower", "EastContainerPort", MeshKind::Landmark, {2510.0f, 14.0f, 115.0f}, {6.5f, 28.0f, 6.5f}, {0.94f, 0.94f, 0.96f}, 0.40f, 0.25f);
+    push("Port_Lighthouse_Beacon", "EastContainerPort", MeshKind::LightPole, {2510.0f, 29.5f, 115.0f}, {3.2f, 3.2f, 3.2f}, {1.0f, 0.90f, 0.45f}, 0.10f, 0.20f);
+
+    // c. SouthMarinaResort (x=0, z=2400)
+    push("Marina_Beach_Strip", "SouthMarinaResort", MeshKind::Sand, {0.0f, -0.02f, 2400.0f}, {320.0f, 0.12f, 180.0f}, {0.82f, 0.66f, 0.38f}, 0.94f, 0.0f);
+    push("Marina_Wood_Pier", "SouthMarinaResort", MeshKind::CupmarkedStone, {0.0f, 0.35f, 2510.0f}, {18.0f, 0.70f, 95.0f}, {0.48f, 0.32f, 0.18f}, 0.84f, 0.04f);
+    for (int v = 0; v < 6; ++v) {
+        const float vx = -110.0f + static_cast<float>(v) * 44.0f;
+        const std::string tag = std::to_string(v + 1);
+        push("Marina_Villa_Podium_" + tag, "SouthMarinaResort", MeshKind::CupmarkedStone, {vx, 1.2f, 2370.0f}, {22.0f, 2.4f, 18.0f}, {0.92f, 0.90f, 0.86f}, 0.72f, 0.08f);
+        push("Marina_Villa_Body_" + tag, "SouthMarinaResort", MeshKind::Building, {vx, 6.2f, 2370.0f}, {18.0f, 8.0f, 14.0f}, {0.96f, 0.96f, 0.98f}, 0.18f, 0.65f);
+        push("Marina_Villa_Balcony_" + tag, "SouthMarinaResort", MeshKind::Building, {vx, 6.8f, 2378.0f}, {16.0f, 1.4f, 3.2f}, {0.22f, 0.74f, 0.88f}, 0.10f, 0.85f);
+    }
+    for (int p = 0; p < 8; ++p) {
+        const float px = -125.0f + static_cast<float>(p) * 36.0f;
+        push("Marina_Palm_" + std::to_string(p + 1), "SouthMarinaResort", MeshKind::ForestTree, {px, 4.8f, 2432.0f}, {2.4f, 9.6f, 2.4f}, {0.18f, 0.44f, 0.16f}, 0.88f, 0.0f, 0.22f);
+    }
+
+    // d. WestCanyonMesa (x=-2400, z=0)
+    const Vec3 mesaColors[3] = {{0.68f, 0.30f, 0.18f}, {0.74f, 0.36f, 0.20f}, {0.58f, 0.24f, 0.14f}};
+    for (int m = 0; m < 6; ++m) {
+        const float mx = -2360.0f - static_cast<float>(m % 3) * 75.0f;
+        const float mz = (m < 3) ? -85.0f : 85.0f;
+        const float mh = 18.0f + static_cast<float>(m % 3) * 10.0f;
+        push("Canyon_Mesa_Base_" + std::to_string(m + 1), "WestCanyonMesa", MeshKind::CupmarkedStone, {mx, mh * 0.5f, mz}, {46.0f, mh, 38.0f}, mesaColors[m % 3], 0.92f, 0.02f);
+        push("Canyon_Mesa_Cap_" + std::to_string(m + 1), "WestCanyonMesa", MeshKind::CupmarkedStone, {mx, mh + 4.0f, mz}, {30.0f, 8.0f, 26.0f}, mesaColors[(m + 1) % 3], 0.90f, 0.02f);
+    }
+    push("Canyon_TruckStop_Canopy", "WestCanyonMesa", MeshKind::PetrolStation, {-2400.0f, 6.2f, 28.0f}, {26.0f, 1.4f, 14.0f}, {0.90f, 0.22f, 0.16f}, 0.28f, 0.65f);
+    push("Canyon_Diner", "WestCanyonMesa", MeshKind::Building, {-2400.0f, 3.2f, 46.0f}, {22.0f, 6.4f, 12.0f}, {0.86f, 0.80f, 0.72f}, 0.45f, 0.30f);
+    push("Canyon_Pump_1", "WestCanyonMesa", MeshKind::PetrolStation, {-2406.0f, 1.4f, 28.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
+    push("Canyon_Pump_2", "WestCanyonMesa", MeshKind::PetrolStation, {-2394.0f, 1.4f, 28.0f}, {1.2f, 2.8f, 1.8f}, {0.94f, 0.94f, 0.96f}, 0.24f, 0.55f);
+
+    // e. NortheastTechPark (x=1800, z=-1800)
+    push("TechPark_Plaza", "NortheastTechPark", MeshKind::CupmarkedStone, {1800.0f, 0.18f, -1800.0f}, {150.0f, 0.36f, 150.0f}, {0.68f, 0.72f, 0.76f}, 0.68f, 0.18f);
+    for (int t = 0; t < 6; ++t) {
+        const float tx = 1750.0f + static_cast<float>(t % 3) * 50.0f;
+        const float tz = (t < 3) ? -1755.0f : -1845.0f;
+        const float th = 36.0f + static_cast<float>(t % 3) * 14.0f;
+        const std::string tag = std::to_string(t + 1);
+        push("TechPark_Tower_" + tag, "NortheastTechPark", MeshKind::Building, {tx, th * 0.5f, tz}, {24.0f, th, 24.0f}, {0.20f, 0.42f, 0.62f}, 0.10f, 0.90f);
+        push("TechPark_Tier_" + tag, "NortheastTechPark", MeshKind::Building, {tx, th + 7.0f, tz}, {16.0f, 14.0f, 16.0f}, {0.32f, 0.58f, 0.78f}, 0.08f, 0.92f);
+        push("TechPark_Antenna_" + tag, "NortheastTechPark", MeshKind::LightPole, {tx, th + 21.0f, tz}, {0.6f, 14.0f, 0.6f}, {0.86f, 0.88f, 0.92f}, 0.18f, 0.90f);
+    }
+
+    // f. SouthwestWindmillValley (x=-1800, z=1800)
+    for (int w = 0; w < 4; ++w) {
+        const float wx = -1880.0f + static_cast<float>(w) * 55.0f;
+        const float wz = 1760.0f + (w % 2) * 35.0f;
+        const std::string tag = std::to_string(w + 1);
+        push("Windmill_Tower_" + tag, "SouthwestWindmillValley", MeshKind::Landmark, {wx, 18.0f, wz}, {2.6f, 36.0f, 2.6f}, {0.94f, 0.95f, 0.96f}, 0.34f, 0.35f);
+        push("Windmill_Nacelle_" + tag, "SouthwestWindmillValley", MeshKind::Landmark, {wx, 36.8f, wz}, {3.2f, 2.6f, 6.4f}, {0.88f, 0.90f, 0.94f}, 0.28f, 0.45f);
+    }
+    for (int f = 0; f < 4; ++f) {
+        const float fx = -1860.0f + static_cast<float>(f % 2) * 85.0f;
+        const float fz = 1850.0f + static_cast<float>(f / 2) * 45.0f;
+        const std::string tag = std::to_string(f + 1);
+        push("Valley_Barn_" + tag, "SouthwestWindmillValley", MeshKind::CupmarkedStone, {fx, 3.6f, fz}, {16.0f, 7.2f, 11.0f}, (f % 2 == 0) ? Vec3{0.64f, 0.18f, 0.16f} : Vec3{0.76f, 0.72f, 0.64f}, 0.80f, 0.05f);
+        push("Valley_PastureWall_" + tag, "SouthwestWindmillValley", MeshKind::CupmarkedStone, {fx + 18.0f, 0.75f, fz}, {14.0f, 1.5f, 0.9f}, {0.56f, 0.54f, 0.50f}, 0.92f, 0.02f);
+    }
 }
 
 // ============================================================================
@@ -3157,6 +3269,14 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
 
     // 1. Static 4K world (352 meshes with per-surface 4K PBR material types)
     for (const auto& m : staticMeshes_) {
+        const float maxDim = std::max(m.scale.x, std::max(m.scale.y, m.scale.z));
+        if (maxDim < 180.0f) {
+            const float dx = m.position.x - player_.position.x;
+            const float dz = m.position.z - player_.position.z;
+            const float distSq = dx * dx + dz * dz;
+            const float cullDist = (maxDim >= 18.0f) ? 2200.0f : ((maxDim >= 4.0f) ? 650.0f : 240.0f);
+            if (distSq > cullDist * cullDist) continue;
+}
         RenderBoxInstance box{m.position, m.scale, m.yawRad, m.albedo,
                               m.roughness, m.metallic, 0.0f, m.windStrength,
                               m.materialType, 0.0f};
@@ -3221,56 +3341,56 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             MaterialType4K::CarClearcoat4K, bodyCoat
         });
         // Upper tinted glass greenhouse / cabin
-        pushVehicleBox({
-            toWorld({0.0f, spec.dimensions.y * 0.78f, -spec.dimensions.z * 0.06f}),
-            {spec.dimensions.x * 0.84f, spec.dimensions.y * 0.36f, spec.dimensions.z * 0.54f},
+    pushVehicleBox({
+            toWorld({0.0f, dims.y * 0.78f + (groundClear - 0.18f) * 0.5f, -dims.z * 0.06f}),
+            {dims.x * 0.84f, dims.y * 0.36f, dims.z * 0.54f},
             v.yawRad, {0.14f, 0.20f, 0.28f}, 0.06f, 0.80f, 0.0f, 0.0f,
-            MaterialType4K::GlassSkyscraper4K, cc
+            MaterialType4K::GlassSkyscraper4K, bodyCoat
         });
         // Chrome front grille
         pushVehicleBox({
-            toWorld({0.0f, spec.dimensions.y * 0.32f, spec.dimensions.z * 0.505f}),
-            {spec.dimensions.x * 0.58f, spec.dimensions.y * 0.20f, 0.08f},
+            toWorld({0.0f, dims.y * 0.32f + (groundClear - 0.18f) * 0.5f, dims.z * 0.505f}),
+            {dims.x * 0.58f, dims.y * 0.20f, 0.08f},
             v.yawRad, {0.82f, 0.84f, 0.88f}, 0.14f, 0.95f, 0.0f, 0.0f,
             MaterialType4K::ChromeMetal4K, 0.0f
         });
 
         // 4 Independent rubber-tread wheels + alloy rims
-        float wx = spec.dimensions.x * 0.48f;
+           float wx = dims.x * 0.48f;
         const float wz = useTraffic ? (v.trafficWheelbaseM * 0.5f) : (dims.z * 0.31f);
         const Vec3 wheelOffsets[4] = {
-            { wx, 0.34f,  wz}, {-wx, 0.34f,  wz},
-            { wx, 0.34f, -wz}, {-wx, 0.34f, -wz}
+            { wx, wheelR,  wz}, {-wx, wheelR,  wz},
+            { wx, wheelR, -wz}, {-wx, wheelR, -wz}
         };
         for (int w = 0; w < 4; ++w) {
             float steerYaw = v.yawRad + ((w < 2) ? v.steerAngleRad : 0.0f);
             pushVehicleBox({
                 toWorld(wheelOffsets[w]),
-                {0.26f, 0.68f, 0.68f}, steerYaw,
+                {0.26f, wheelR * 2.0f, wheelR * 2.0f}, steerYaw,
                 {0.18f, 0.18f, 0.20f}, 0.76f, 0.12f, 0.0f, 0.0f,
                 MaterialType4K::RubberTire4K, 0.0f
             });
-        }
+}
 
         // Floating procedural door boxes removed on all 33 vehicles (clean GLB meshes only).
 
         // Emissive LED Headlights & Brake Lights
-        if (v.headlightsOn) {
+            if (v.headlightsOn) {
             pushVehicleBox({
-                toWorld({0.0f, spec.dimensions.y * 0.38f, spec.dimensions.z * 0.51f}),
-                {spec.dimensions.x * 0.76f, 0.18f, 0.10f},
+                toWorld({0.0f, dims.y * 0.38f + (groundClear - 0.18f) * 0.5f, dims.z * 0.51f}),
+                {dims.x * 0.76f, 0.18f, 0.10f},
                 v.yawRad, {1.0f, 0.98f, 0.90f}, 0.1f, 0.0f, 8.0f, 0.0f,
                 MaterialType4K::ChromeMetal4K, 0.0f
             }, true);
         }
         if (v.brakeLightsOn) {
             pushVehicleBox({
-                toWorld({0.0f, spec.dimensions.y * 0.40f, -spec.dimensions.z * 0.51f}),
-                {spec.dimensions.x * 0.78f, 0.16f, 0.10f},
+                toWorld({0.0f, dims.y * 0.40f + (groundClear - 0.18f) * 0.5f, -dims.z * 0.51f}),
+                {dims.x * 0.78f, 0.16f, 0.10f},
                 v.yawRad, {1.0f, 0.08f, 0.06f}, 0.1f, 0.0f, 7.0f, 0.0f,
                 MaterialType4K::ChromeMetal4K, 0.0f
             }, true);
-        }
+}
 
         // Visual Car Dents
         if (v.dentFront > 0.08f) {
@@ -3565,7 +3685,7 @@ void DriveVerseGame::computeCameraMatrices(
         Vec3 target = player_.position + Vec3{0.0f, 1.3f, 0.0f};
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     }
-    outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.15f, 1500.0f);
+    outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.25f, 3500.0f);
 }
 
 size_t DriveVerseGame::totalDynamicEntities() const {
