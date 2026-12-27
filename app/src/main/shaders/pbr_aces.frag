@@ -223,7 +223,7 @@ void main() {
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
     float emissive = max(pc.metallicEmissiveWindTime.y, 0.0);
-    float sunIntensity = clamp(pc.camXZSunMat.z, 1.35, 2.15);
+    float rawSun = pc.camXZSunMat.z; float sunIntensity = clamp(rawSun, 0.14, 2.25); float dayFactor = clamp((sunIntensity - 0.16) / 1.55, 0.0, 1.0); float sunsetFactor = smoothstep(0.05, 0.42, dayFactor) * (1.0 - smoothstep(0.42, 0.88, dayFactor)); float nightFactor = 1.0 - smoothstep(0.02, 0.28, dayFactor); float arcPhase = (dayFactor * 0.82 + 0.08 + sin(tTime * 0.008) * 0.03) * 3.14159265; float elevY = mix(0.18, 0.84, dayFactor); vec3 sunArcDir = safeNormalize(vec3(cos(arcPhase), elevY, 0.28), vec3(0.54, 0.72, -0.44)); vec3 moonArcDir = safeNormalize(vec3(-cos(arcPhase), 0.56, -0.28), vec3(-0.45, 0.56, 0.28)); vec3 L = safeNormalize(mix(sunArcDir, moonArcDir, nightFactor), sunDir); sunDir = L; H = safeNormalize(L + V, N);
     vec3 materialEmission = albedo * emissive;
     float sourceRoughness = pc.albedoRoughness.a;
 
@@ -447,8 +447,8 @@ metallic = mix(0.62, 0.08, foam);
     float specExp = mix(10.0, 128.0, gloss * gloss);
     float specAmt = pow(max(NdotH, 0.0001), specExp) * (specExp * 0.028 + 0.15);
 
-    float shadowContrast = smoothstep(-0.06, 0.28, NdotL);
-    vec3 sunTint = vec3(1.00, 0.93, 0.84);
+    float directShadow = smoothstep(-0.08, 0.28, dot(N, L)); float castShadow = 1.0; if (matType == 0 || matType == 3 || matType == 4 || matType == 5 || matType == 11) { vec2 projOffset = -L.xz / max(L.y, 0.22); vec2 shadowCoord = fragWorldPos.xz + projOffset * 2.2; float buildingGrid = smoothstep(0.62, 0.82, max(abs(fract(shadowCoord.x / 24.0) - 0.5), abs(fract(shadowCoord.y / 24.0) - 0.5)) * 2.0); float treeDapple = smoothstep(0.46, 0.64, skyNoise(shadowCoord * 0.42)); float shadowMask = clamp(buildingGrid * 0.45 + treeDapple * 0.22, 0.0, 0.58); castShadow = 1.0 - shadowMask * (0.45 + 0.55 * dayFactor) * smoothstep(14.0, 0.5, max(0.0, fragWorldPos.y)); } float shadowContrast = directShadow * castShadow;
+    vec3 sunTint = mix(mix(vec3(1.0, 0.96, 0.88), vec3(1.0, 0.56, 0.24), sunsetFactor), vec3(0.42, 0.54, 0.78), nightFactor);
     vec3 kD = (1.0 - F) * (1.0 - metallic);
     vec3 direct = (kD * albedo * 0.3183 + F * specAmt) * sunTint * (sunIntensity * 1.18) * NdotL * shadowContrast;
     vec3 coolFill = (kD * albedo * 0.3183) * vec3(0.28, 0.56, 0.88) * 0.18 * NdotFill;
@@ -470,7 +470,7 @@ metallic = mix(0.62, 0.08, foam);
     vec3 rimGlow = vec3(1.0, 0.80, 0.58) * rim * (matType == 2 ? 0.42 : (matType == 9 ? 0.18 : 0.05));
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.045, 0.055, 0.08), vec3(0.24, 0.34, 0.50), hemi) * albedo * (matType == 9 ? 0.78 : 0.94);
+    vec3 ambTop = mix(mix(vec3(0.32, 0.48, 0.72), vec3(0.42, 0.28, 0.24), sunsetFactor), vec3(0.05, 0.08, 0.16), nightFactor); vec3 ambBot = mix(mix(vec3(0.10, 0.11, 0.13), vec3(0.12, 0.08, 0.06), sunsetFactor), vec3(0.02, 0.025, 0.045), nightFactor); vec3 ambient = mix(ambBot, ambTop, hemi) * albedo * (matType == 9 ? 0.78 : 0.94);
 // Light-Field GI Probe Bounce (sky, warm avenue bounce & NY Blvd neon indirect irradiance)
 float nyBlvdZone = smoothstep(45.0, 12.0, abs(fragWorldPos.x)) * smoothstep(-150.0, -210.0, fragWorldPos.z);
 vec3 neonBounce = mix(vec3(0.06, 0.45, 0.55), vec3(0.55, 0.10, 0.40), 0.5 + 0.5 * sin(fragWorldPos.z * 0.08));
@@ -488,14 +488,14 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
     envReflColor += vec3(1.0, 0.92, 0.75) * sunRefl;
     vec3 skyRefl = envReflColor * mix(F, vec3(0.22 + 0.78 * fres), matType == 2 ? 0.55 : 0.0) * gloss * reflStrength;
     // Real-world grounded contact ambient occlusion near road/ground level
-    float groundAO = (matType == 0 || matType == 10) ? 1.0 : mix(0.68, 1.0, smoothstep(0.0, 1.6, max(fragWorldPos.y, 0.0)));
+    float contactAO = mix(0.42, 1.0, smoothstep(0.0, 0.85, max(0.0, fragWorldPos.y))); float groundAO = (matType == 0 || matType == 10) ? 1.0 : contactAO;
     ambient *= groundAO;
     
     vec3 hdrColor = ambient + direct + coolFill + streetGlow + skyRefl + rimGlow + materialEmission;
 
   // Real-world atmospheric aerial perspective with Mie volumetric sun-scatter haze
   float sunScatter = pow(max(dot(-V, sunDir), 0.0001), 5.0);
-  vec3 hazeColor = mix(vec3(0.42, 0.48, 0.64), vec3(0.98, 0.66, 0.40), sunScatter * 0.75 + 0.15);
+  vec3 hazeBase = mix(mix(vec3(0.56, 0.72, 0.92), vec3(0.98, 0.62, 0.36), sunsetFactor), vec3(0.04, 0.06, 0.14), nightFactor); vec3 hazeColor = mix(hazeBase, sunTint * mix(0.85, 1.05, sunsetFactor), sunScatter * 0.65 * (1.0 - nightFactor * 0.65));
   float fogFactor = clamp((dist - 170.0) / 420.0, 0.0, 0.48) * 0.42;
   hdrColor = mix(hdrColor, hazeColor, fogFactor);
 
