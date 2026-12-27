@@ -623,7 +623,8 @@ struct BankLoanState {
 enum class CameraMode : uint8_t {
     ThirdPersonChase,
     FirstPersonCockpit,
-    FreeOrbit
+    FreeOrbit,
+    BusPassengerSeat
 };
 
 struct InputState {
