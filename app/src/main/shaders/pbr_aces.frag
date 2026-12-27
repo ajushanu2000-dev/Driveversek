@@ -216,9 +216,9 @@ void main() {
     vec3 H = safeNormalize(sunDir + V, N);
 
     // Apply Mobile 4K FSR/CAS Super-Resolution sharpening across all surface materials
-    vec3 texRgb = (matType != 10 && matType != 12)
+    float fragCamDist = length(fragWorldPos.xz - pc.camXZSunMat.xy); vec3 texRgb = (matType != 10 && matType != 12 && fragCamDist < 34.0)
         ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : (matType == 0 ? 0.52 : 0.48)))
-        : texture(baseColorSampler, fragTexCoord, -0.15).rgb;
+        : texture(baseColorSampler, fragTexCoord, (fragCamDist >= 34.0) ? -0.35 : -0.15).rgb;
     vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
@@ -238,28 +238,7 @@ void main() {
         // Payback 3 Glossy-Satin Asphalt with crisp painted white/yellow markings & wet streetlamp sheen
         float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
         if (luma < 0.42) {
-            float iceWave = 0.5 + 0.5 * sin(fragWorldPos.x * 0.22 + sin(fragWorldPos.z * 0.17) * 2.4) * cos(fragWorldPos.z * 0.21);
-            float grain = hash31(floor(fragWorldPos * 24.0));
-            float ice = clamp((1.0 - smoothstep(0.05, 0.30, sourceRoughness)) * (0.65 + 0.35 * iceWave), 0.0, 1.0);
-            albedo = mix(albedo, vec3(0.085, 0.095, 0.112), 0.35) * mix(0.92, 1.08, grain);
-            albedo = mix(albedo, vec3(0.14, 0.24, 0.36), ice * 0.55);
-            roughness = mix(0.24, 0.05, ice);
-            metallic = mix(0.18, 0.52, ice);
-vec2 rCell = floor(fragWorldPos.xz * 1.45);
-vec2 rLocal = fract(fragWorldPos.xz * 1.45) - 0.5;
-float rSeed = hash31(vec3(rCell, 7.0));
-float rPhase = fract(tTime * (0.85 + rSeed * 0.55) + rSeed);
-float rDist = length(rLocal);
-float rRing = smoothstep(0.055, 0.0, abs(rDist - rPhase * 0.46)) * (1.0 - rPhase);
-N = safeNormalize(N + vec3(rLocal.x, 0.0, rLocal.y) * (rRing * 0.55), N);
-albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
-
-        } else {
-            vec2 slab = abs(fract(fragWorldPos.xz * 0.35) - 0.5);
-            float joint = smoothstep(0.46, 0.50, max(slab.x, slab.y));
-            albedo *= mix(1.0, 0.82, joint);
-            roughness = 0.58;
-            metallic = 0.04;
+                float coarseAgg = hash31(floor(fragWorldPos * 26.0)); float fineAgg = hash31(floor(fragWorldPos * 72.0)); float agg = mix(coarseAgg, fineAgg, 0.48); float roadX = abs(mod(fragWorldPos.x, 80.0) - 40.0); float roadZ = abs(mod(fragWorldPos.z, 80.0) - 40.0); float trackX = smoothstep(1.2, 0.25, abs(roadX - 2.6)) + smoothstep(1.2, 0.25, abs(roadX - 6.2)); float trackZ = smoothstep(1.2, 0.25, abs(roadZ - 2.6)) + smoothstep(1.2, 0.25, abs(roadZ - 6.2)); float tireTrack = clamp(max(trackX, trackZ), 0.0, 1.0); float crackMask = smoothstep(0.985, 0.998, hash31(floor(fragWorldPos * 0.65) + vec3(0.0, 3.0, 0.0))); float tarCrack = crackMask * smoothstep(0.08, 0.01, abs(fract(fragWorldPos.x * 0.19 + fragWorldPos.z * 0.13) - 0.5)); vec3 asphaltBase = vec3(0.095, 0.100, 0.108) * mix(0.88, 1.14, agg); asphaltBase *= mix(1.0, 0.78, tireTrack); asphaltBase = mix(asphaltBase, vec3(0.045, 0.048, 0.052), tarCrack * 0.65); albedo = mix(albedo, asphaltBase, 0.85); roughness = mix(mix(0.68, 0.82, agg), 0.48, tireTrack * 0.85); metallic = 0.02; } else { bool isYellow = (albedo.r > 0.45 && albedo.g > 0.35 && albedo.b < 0.28); if (luma > 0.72 || isYellow) { roughness = 0.45; metallic = 0.02; } else { float cGrain = hash31(floor(fragWorldPos * 22.0)); vec2 slab = abs(fract(fragWorldPos.xz * 0.35) - 0.5); float joint = smoothstep(0.46, 0.50, max(slab.x, slab.y)); vec3 concrete = vec3(0.46, 0.45, 0.43) * mix(0.93, 1.07, cGrain); albedo = mix(albedo, concrete, 0.75) * mix(1.0, 0.76, joint); roughness = 0.82; metallic = 0.01; }
         }
     } else if (matType == 1) {
         // World-space 4K Architectural Curtain-Wall Glass Skyscrapers (consistent floor scale)
