@@ -286,13 +286,13 @@ void DriveVerseGame::buildVehicleCatalog() {
         210.0f, 6, 0.34f, 6.0f, 6200.0f, {1.85f, 1.46f, 4.93f}, {0.95f, 0.72f, 0.05f}, 1700000, false, false, true);
     add("indian_auto_rickshaw", "Indian Auto-Rickshaw", "autorikshaw_indian_tuktuk.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::OpenSide, DriveSide::RHD,
-        65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.82f, 1.48f, 4.65f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
+        65.0f, 4, 0.42f, 3.6f, 5500.0f, {1.30f, 1.71f, 2.635f}, {0.10f, 0.58f, 0.22f}, 240000, false, false, true);
     add("laksana_sr2_bus", "Laksana SR2 Coach Bus", "laksana_sr2_bus.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::CoachPneumatic, DriveSide::RHD,
         110.0f, 6, 0.48f, 3.2f, 2800.0f, {2.55f, 3.70f, 12.00f}, {0.14f, 0.38f, 0.74f}, 8500000);
     add("kawasaki_ninja_bike", "Kawasaki Ninja ZX-10R", "kawasaki_ninja_3d.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::NoneMotorcycle, DriveSide::Center,
-        299.0f, 6, 0.16f, 11.5f, 14000.0f, {1.82f, 1.36f, 4.60f}, {0.18f, 0.80f, 0.18f}, 1679000);
+        299.0f, 6, 0.16f, 11.5f, 14000.0f, {0.75f, 1.185f, 2.085f}, {0.18f, 0.80f, 0.18f}, 1679000);
     add("maruti_alto_800", "Maruti Alto 800", "tata_tiago.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
         140.0f, 5, 0.38f, 4.4f, 6000.0f, {1.68f, 1.54f, 3.77f}, {0.88f, 0.89f, 0.91f}, 450000);
@@ -319,7 +319,7 @@ void DriveVerseGame::buildVehicleCatalog() {
         290.0f, 7, 0.18f, 9.9f, 7500.0f, {1.94f, 1.40f, 4.81f}, {0.09f, 0.13f, 0.22f}, 0, true);
     add("city_ambulance_108", "City Ambulance 108", "ambulance_shvan92.glb",
         VehicleCategory::CityTaxiBusBikeEmergency, DoorMechanism::StandardHinged, DriveSide::RHD,
-        145.0f, 5, 0.40f, 4.6f, 4500.0f, {1.88f, 1.98f, 5.05f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
+        145.0f, 5, 0.40f, 4.6f, 4500.0f, {1.88f, 2.45f, 5.05f}, {0.96f, 0.96f, 0.98f}, 0, false, true);
 }
 
 const TrafficVehicleProfile* DriveVerseGame::findTrafficProfile(const std::string& specId) const {
@@ -613,10 +613,11 @@ void DriveVerseGame::buildStaticCityWorld() {
                 m.materialType = MaterialType4K::TurfGrass4K;
                 break;
             case MeshKind::Cathedral:
-            case MeshKind::CupmarkedStone:
+            
                 m.materialType = MaterialType4K::CathedralStone4K;
                 break;
             case MeshKind::VoxelTower:
+                case MeshKind::CupmarkedStone:
                 m.materialType = MaterialType4K::VoxelBlock4K;
                 break;
             case MeshKind::ForestTree:
@@ -1257,7 +1258,7 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     // Single-Layer Always-Wet Mountain Range (northern foothills)  
     { const Vec3 grassSpecies[4] = {{0.18f, 0.46f, 0.14f}, {0.62f, 0.56f, 0.18f}, {0.36f, 0.48f, 0.34f}, {0.10f, 0.30f, 0.12f}}; const float grassHeights[4] = {0.45f, 1.05f, 1.60f, 2.20f}; const float xMin[2] = {-560.0f, 160.0f}; const float xMax[2] = {-150.0f, 480.0f}; int mRockIdx = 0; int mGrassIdx = 0; int mPineIdx = 0; for (int side = 0; side < 2; ++side) { for (float z = -440.0f; z >= -980.0f; z -= 90.0f) { for (float x = xMin[side]; x <= xMax[side]; x += 95.0f) { const float jx = x + std::sin(z * 0.031f + x * 0.019f) * 14.0f; const float jz = z + std::cos(x * 0.027f - z * 0.017f) * 14.0f; const float gy = worldGroundHeight({jx, 0.0f, jz}); const float rh = 9.0f + std::fabs(std::sin(jx * 0.013f + jz * 0.011f)) * 18.0f; const std::string rtag = std::to_string(++mRockIdx); push("WetMtn_Rock_" + rtag, "NorthWetMountains", MeshKind::CupmarkedStone, {jx, gy + rh * 0.35f, jz}, {28.0f, rh, 24.0f}, {0.26f, 0.28f, 0.31f}, 0.18f, 0.16f); push("WetMtn_Ledge_" + rtag, "NorthWetMountains", MeshKind::CupmarkedStone, {jx + 8.0f, gy + rh * 0.18f, jz - 6.0f}, {16.0f, rh * 0.55f, 15.0f}, {0.20f, 0.23f, 0.26f}, 0.18f, 0.18f); for (int gs = 0; gs < 4; ++gs) { const float ang = static_cast<float>(gs) * 1.5708f + jx * 0.05f; const float gx = jx + std::cos(ang) * 20.0f; const float gz = jz + std::sin(ang) * 18.0f; const float ggy = worldGroundHeight({gx, 0.0f, gz}); const float gh = grassHeights[(mGrassIdx + gs) % 4]; const int gIdx = ++mGrassIdx;
     push("WetMtn_Grass_" + std::to_string(gIdx), "NorthWetMountains", MeshKind::ForestGrassPatch, {gx, ggy + gh * 0.5f, gz}, {4.2f + static_cast<float>(gs) * 0.6f, gh, 4.2f + static_cast<float>(gs) * 0.5f}, grassSpecies[gIdx % 4], 0.62f, 0.04f); } if ((mRockIdx % 2) == 0) { const float px = jx - 16.0f; const float pz = jz + 14.0f; const float pgy = worldGroundHeight({px, 0.0f, pz}); const float ph = 11.0f + static_cast<float>(mPineIdx % 3) * 3.5f; push("WetMtn_Pine_" + std::to_string(++mPineIdx), "NorthWetMountains", MeshKind::ForestTree, {px, pgy + ph * 0.5f, pz}, {4.6f, ph, 4.6f}, {0.10f, 0.28f, 0.12f}, 0.68f, 0.02f); } } } } }
-    { const float vy = worldGroundHeight({102.0f, 0.0f, -404.0f}); push("FoothillVillage_Lane", "FoothillVillage", MeshKind::CupmarkedStone, {102.0f, vy + 0.08f, -404.0f}, {66.0f, 0.16f, 8.5f}, {0.34f, 0.35f, 0.38f}, 0.52f, 0.08f); const float hx[5] = {82.0f, 104.0f, 124.0f, 88.0f, 118.0f}; const float hz[5] = {-419.0f, -421.0f, -418.0f, -388.0f, -387.0f}; const float hw[5] = {10.5f, 11.5f, 9.8f, 12.0f, 10.8f}; const float hh[5] = {5.2f, 6.0f, 4.8f, 5.6f, 5.4f}; const float hd[5] = {8.5f, 9.0f, 8.0f, 8.8f, 8.4f}; const Vec3 wallCol[5] = {{0.88f, 0.82f, 0.72f}, {0.56f, 0.68f, 0.58f}, {0.82f, 0.70f, 0.48f}, {0.58f, 0.66f, 0.76f}, {0.76f, 0.46f, 0.42f}}; const Vec3 roofCol[5] = {{0.68f, 0.28f, 0.18f}, {0.28f, 0.32f, 0.38f}, {0.44f, 0.26f, 0.16f}, {0.22f, 0.24f, 0.28f}, {0.26f, 0.36f, 0.30f}}; for (int v = 0; v < 5; ++v) { const std::string vtag = std::to_string(v + 1); const float hy = worldGroundHeight({hx[v], 0.0f, hz[v]}); const float doorDir = (hz[v] < -404.0f) ? 1.0f : -1.0f; push("VillageHouse_Plinth_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.4f, hz[v]}, {hw[v] + 1.2f, 0.8f, hd[v] + 1.2f}, {0.46f, 0.45f, 0.43f}, 0.78f, 0.04f); push("VillageHouse_Walls_" + vtag, "FoothillVillage", MeshKind::Building, {hx[v], hy + 0.8f + hh[v] * 0.5f, hz[v]}, {hw[v], hh[v], hd[v]}, wallCol[v], 0.72f, 0.04f); push("VillageHouse_RoofBase_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 0.8f, hz[v]}, {hw[v] + 1.4f, 1.6f, hd[v] + 1.4f}, roofCol[v], 0.60f, 0.08f); push("VillageHouse_RoofPeak_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 2.2f, hz[v]}, {hw[v] + 0.8f, 1.4f, hd[v] * 0.55f}, roofCol[v] * 0.88f, 0.58f, 0.08f); push("VillageHouse_Chimney_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v] + hw[v] * 0.28f, hy + 0.8f + hh[v] + 3.1f, hz[v] - hd[v] * 0.2f}, {1.1f, 2.6f, 1.1f}, {0.48f, 0.30f, 0.24f}, 0.82f, 0.04f); push("VillageHouse_DoorFrame_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + 1.35f, hz[v] + doorDir * (hd[v] * 0.5f + 0.08f)}, {2.1f, 2.7f, 0.24f}, {0.32f, 0.22f, 0.14f}, 0.68f, 0.04f); push("VillageHouse_Door_" + vtag, "FoothillVillage", MeshKind::Building, {hx[v], hy + 0.8f + 1.25f, hz[v] + doorDir * (hd[v] * 0.5f + 0.14f)}, {1.5f, 2.3f, 0.18f}, {0.52f, 0.34f, 0.18f}, 0.56f, 0.06f); } }
+    { const float vy = worldGroundHeight({102.0f, 0.0f, -404.0f}); push("FoothillVillage_Lane", "FoothillVillage", MeshKind::CupmarkedStone, {102.0f, vy + 0.08f, -404.0f}, {66.0f, 0.16f, 8.5f}, {0.34f, 0.35f, 0.38f}, 0.52f, 0.08f); const float hx[5] = {82.0f, 104.0f, 124.0f, 88.0f, 118.0f}; const float hz[5] = {-419.0f, -421.0f, -418.0f, -388.0f, -387.0f}; const float hw[5] = {10.5f, 11.5f, 9.8f, 12.0f, 10.8f}; const float hh[5] = {5.2f, 6.0f, 4.8f, 5.6f, 5.4f}; const float hd[5] = {8.5f, 9.0f, 8.0f, 8.8f, 8.4f}; const Vec3 wallCol[5] = {{0.88f, 0.82f, 0.72f}, {0.56f, 0.68f, 0.58f}, {0.82f, 0.70f, 0.48f}, {0.58f, 0.66f, 0.76f}, {0.76f, 0.46f, 0.42f}}; const Vec3 roofCol[5] = {{0.68f, 0.28f, 0.18f}, {0.28f, 0.32f, 0.38f}, {0.44f, 0.26f, 0.16f}, {0.22f, 0.24f, 0.28f}, {0.26f, 0.36f, 0.30f}}; for (int v = 0; v < 5; ++v) { const std::string vtag = std::to_string(v + 1); const float hy = worldGroundHeight({hx[v], 0.0f, hz[v]}); const float doorDir = (hz[v] < -404.0f) ? 1.0f : -1.0f; push("VillageHouse_Plinth_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.4f, hz[v]}, {hw[v] + 1.2f, 0.8f, hd[v] + 1.2f}, {0.46f, 0.45f, 0.43f}, 0.78f, 0.04f); push("VillageHouse_Walls_" + vtag, "FoothillVillage", MeshKind::Cathedral, {hx[v], hy + 0.8f + hh[v] * 0.5f, hz[v]}, {hw[v], hh[v], hd[v]}, wallCol[v], 0.72f, 0.04f); push("VillageHouse_RoofBase_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 0.8f, hz[v]}, {hw[v] + 1.4f, 1.6f, hd[v] + 1.4f}, roofCol[v], 0.60f, 0.08f); push("VillageHouse_RoofPeak_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 2.2f, hz[v]}, {hw[v] + 0.8f, 1.4f, hd[v] * 0.55f}, roofCol[v] * 0.88f, 0.58f, 0.08f); push("VillageHouse_Chimney_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v] + hw[v] * 0.28f, hy + 0.8f + hh[v] + 3.1f, hz[v] - hd[v] * 0.2f}, {1.1f, 2.6f, 1.1f}, {0.48f, 0.30f, 0.24f}, 0.82f, 0.04f); push("VillageHouse_DoorFrame_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + 1.35f, hz[v] + doorDir * (hd[v] * 0.5f + 0.08f)}, {2.1f, 2.7f, 0.24f}, {0.32f, 0.22f, 0.14f}, 0.68f, 0.04f); push("VillageHouse_Door_" + vtag, "FoothillVillage", MeshKind::Building, {hx[v], hy + 0.8f + 1.25f, hz[v] + doorDir * (hd[v] * 0.5f + 0.14f)}, {1.5f, 2.3f, 0.18f}, {0.52f, 0.34f, 0.18f}, 0.56f, 0.06f); } }
     rebuildSpatialCellGrid();
 }
 void DriveVerseGame::rebuildSpatialCellGrid() { spatialCells_.clear(); globalMacroMeshIndices_.clear(); constexpr float kCellSize = 120.0f; std::unordered_map<int64_t, size_t> cellLookup;
@@ -1958,12 +1959,12 @@ void DriveVerseGame::updateChaseCamera(float dt) {
 
     const VehicleInstance& vehicle =
         vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
-    constexpr float kDistance = 6.8f;
-    constexpr float kHeight = 2.5f;
+    const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(5.2f, spec.dimensions.z * 1.32f);
+    const float height = std::max(2.15f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
     const Vec3 desired{
-        vehicle.position.x - std::sin(vehicle.yawRad) * kDistance,
-        vehicle.position.y + kHeight,
-        vehicle.position.z - std::cos(vehicle.yawRad) * kDistance
+        vehicle.position.x - std::sin(cyaw) * dist * cp,
+        std::max(vehicle.position.y + height + std::sin(player_.cameraPitchRad) * dist * 0.45f, worldGroundHeight({vehicle.position.x - std::sin(cyaw) * dist * cp, 0.0f, vehicle.position.z - std::cos(cyaw) * dist * cp}) + 0.90f),
+        vehicle.position.z - std::cos(cyaw) * dist * cp
     };
     if (!chaseCameraInitialized_) {
         chaseCameraPosition_ = desired;
@@ -1989,7 +1990,7 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
         if (v.isPlayerControlled) {
             v.steerAngleRad = lerpf(v.steerAngleRad, input.moveRight * 0.52f, dt * 8.0f);
             stepVehicleTransmission(v, input.moveForward, dt);
-        } else if (v.isTrafficAI && !catalog_[static_cast<size_t>(v.specIndex)].isPolice) {
+        } else if (v.isTrafficAI) {
             v.headlightsOn = isNight;
             v.isReversing = false;
             if (v.speedKmh < 0.0f) v.speedKmh = 0.0f;
@@ -2029,7 +2030,7 @@ void DriveVerseGame::stepVehiclesAndCollisions(float dt, const InputState& input
                 v.speedKmh *= 0.48f;
             } else {
                 v.position = previousPosition;
-                v.speedKmh = v.isTrafficAI ? 0.0f : (-v.speedKmh * 0.22f);
+                if (v.isTrafficAI) { v.yawRad += 0.45f; v.position.x -= std::sin(v.yawRad) * 0.35f; v.position.z -= std::cos(v.yawRad) * 0.35f; v.speedKmh = 12.0f; } else { v.speedKmh = -v.speedKmh * 0.22f; }
                 v.velocity = {};
             }
         }
@@ -3509,7 +3510,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     }
 
     // 3b. Active Police Officers (on-foot patrol, pursuit, radio/arrest poses, night flashlight)
-    for (const auto& o : police_.officers) {
+    /* On-foot officers use real GLB models (swat_officer_1.glb / swat_officer_2.glb) rather than shaded boxes.
         if (!o.active || o.inVehicle) continue;
         const float fwdX = std::sin(o.yawRad);
         const float fwdZ = std::cos(o.yawRad);
@@ -3560,7 +3561,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             outBoxes.push_back({officerPos(0.32f, 1.18f, 2.2f), {0.65f, 0.45f, 3.0f},
                                 o.yawRad, {1.0f, 0.96f, 0.82f}, 0.9f, 0.0f, 1.8f, 0.0f,
                                 MaterialType4K::GlassSkyscraper4K, 0.0f});
-        }
+        } */
     }
 
     // 4. 5v5 Football players + Referee + Ball
@@ -3680,27 +3681,27 @@ void DriveVerseGame::computeCameraMatrices(
                               player_.cameraMode == CameraMode::ThirdPersonChase;
     float yaw = player_.yawRad + (drivingChase ? 0.0f : player_.cameraYawOffset);
     if (player_.cameraMode == CameraMode::FirstPersonCockpit) {
-        outCamPos = player_.position + Vec3{0.0f, 1.48f, 0.0f};
-        Vec3 target = outCamPos + Vec3{std::sin(yaw), -std::sin(player_.cameraPitchRad) * 0.4f, std::cos(yaw)};
+        if (player_.activeVehicleIndex >= 0) { const VehicleInstance& vehicle = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)]; const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; yaw = vehicle.yawRad + player_.cameraYawOffset; outCamPos = vehicle.position + Vec3{std::sin(vehicle.yawRad) * (spec.dimensions.z * 0.14f), spec.dimensions.y * 0.78f, std::cos(vehicle.yawRad) * (spec.dimensions.z * 0.14f)}; } else { outCamPos = player_.position + Vec3{0.0f, 1.58f, 0.0f}; }
+        const float cp = std::cos(player_.cameraPitchRad); Vec3 fwd{std::sin(yaw) * cp, -std::sin(player_.cameraPitchRad), std::cos(yaw) * cp}; Vec3 target = outCamPos + fwd;
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     } else if (drivingChase) {
         const VehicleInstance& vehicle =
             vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
-        constexpr float kDistance = 6.8f;
-        constexpr float kHeight = 2.5f;
+        const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(5.2f, spec.dimensions.z * 1.32f);
+        const float height = std::max(2.15f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
         const Vec3 desired{
-            vehicle.position.x - std::sin(vehicle.yawRad) * kDistance,
-            vehicle.position.y + kHeight,
-            vehicle.position.z - std::cos(vehicle.yawRad) * kDistance
+            vehicle.position.x - std::sin(cyaw) * dist * cp,
+            std::max(vehicle.position.y + height + std::sin(player_.cameraPitchRad) * dist * 0.45f, worldGroundHeight({vehicle.position.x - std::sin(cyaw) * dist * cp, 0.0f, vehicle.position.z - std::cos(cyaw) * dist * cp}) + 0.90f),
+            vehicle.position.z - std::cos(cyaw) * dist * cp
         };
         outCamPos = chaseCameraInitialized_ ? chaseCameraPosition_ : desired;
-        const Vec3 target = vehicle.position + Vec3{0.0f, 1.3f, 0.0f};
+        const Vec3 target = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.62f, 0.0f};
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     } else {
-        float dist = (player_.activeVehicleIndex >= 0) ? 9.5f : 5.2f;
-        float height = (player_.activeVehicleIndex >= 0) ? 3.8f : 2.4f;
-        outCamPos = player_.position + Vec3{-std::sin(yaw) * dist, height, -std::cos(yaw) * dist};
-        Vec3 target = player_.position + Vec3{0.0f, 1.3f, 0.0f};
+        const bool activeVehicle = player_.activeVehicleIndex >= 0; const float pitch = clampf(player_.cameraPitchRad, -0.15f, 1.05f); float dist = 4.6f; Vec3 target = player_.position + Vec3{0.0f, 1.35f, 0.0f}; if (activeVehicle) { const VehicleInstance& vehicle = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)]; const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; yaw = vehicle.yawRad + player_.cameraYawOffset; dist = std::max(7.2f, spec.dimensions.z * 1.72f); target = vehicle.position + Vec3{0.0f, spec.dimensions.y * 0.60f, 0.0f}; }
+        const float cp = std::cos(pitch);
+        outCamPos = target + Vec3{-std::sin(yaw) * cp * dist, std::sin(pitch) * dist + 1.1f, -std::cos(yaw) * cp * dist}; outCamPos.y = std::max(outCamPos.y, worldGroundHeight(outCamPos) + 0.85f);
+        
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     }
     outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.25f, 3500.0f);
