@@ -369,13 +369,13 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
         const float dz = vel.GetZ() - intendedVel[i].z;
         const float impulse = std::hypot(dx, dz);
 
-        if (impulse > 1.8f) {
+        if (impulse > 1.1f) {
             v.position.x = static_cast<float>(pos.GetX());
             v.position.z = static_cast<float>(pos.GetZ());
             v.velocity.x = vel.GetX();
             v.velocity.z = vel.GetZ();
             v.speedKmh = std::hypot(vel.GetX(), vel.GetZ()) * 3.6f;
-            if (impulse > 3.2f) {
+            if (impulse > 2.0f) {
                 const float sinY = std::sin(v.yawRad);
                 const float cosY = std::cos(v.yawRad);
                 const float dvx = vel.GetX() - intendedVel[i].x;
@@ -385,7 +385,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
                     0.0f,
                     dvx * sinY + dvz * cosY
                 };
-                game.applyVehicleCrashDamage(i, localImpactDir, impulse);
+                const float bounce = std::clamp(0.18f + impulse * 0.015f, 0.18f, 0.42f); v.velocity.x = vel.GetX() + dvx * bounce; v.velocity.z = vel.GetZ() + dvz * bounce; v.speedKmh = std::hypot(v.velocity.x, v.velocity.z) * 3.6f; const float lateral = std::clamp(localImpactDir.x / std::max(impulse, 0.01f), -1.0f, 1.0f); v.yawRad += lateral * (localImpactDir.z >= 0.0f ? 1.0f : -1.0f) * std::min(impulse * 0.008f, 0.12f); game.applyVehicleCrashDamage(i, localImpactDir, impulse * 1.15f);
                 if (static_cast<int>(i) == activeIdx) {
                     game.playerMutable().jiggleVel += std::min(impulse * 0.85f, 12.0f);
                     if (i < impl_->suspVel.size()) impl_->suspVel[i] -= std::min(impulse * 0.04f, 0.18f);
