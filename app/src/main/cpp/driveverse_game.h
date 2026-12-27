@@ -803,6 +803,6 @@ private:
     uint64_t rngState_ = 0x5EED12349876ULL;
 
     float nextRand01();
-};
+};float worldGroundHeight(const Vec3& position);
 
 }  // namespace driveverse
