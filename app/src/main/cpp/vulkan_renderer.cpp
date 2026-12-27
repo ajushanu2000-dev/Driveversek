@@ -728,7 +728,7 @@ bool VulkanRenderer::initialize(ANativeWindow* window, AAssetManager* assetManag
     std::vector<VkPresentModeKHR> presentModes(presentModeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(
         physicalDevice_, surface_, &presentModeCount, presentModes.data());
-    scCI.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    scCI.presentMode = VK_PRESENT_MODE_FIFO_KHR; for (VkPresentModeKHR mode : presentModes) { if (mode == VK_PRESENT_MODE_MAILBOX_KHR) { scCI.presentMode = VK_PRESENT_MODE_MAILBOX_KHR; break; } }
     scCI.clipped = VK_TRUE;
     if (vkCreateSwapchainKHR(device_, &scCI, nullptr, &swapchain_) != VK_SUCCESS) return false;
 
@@ -1397,7 +1397,7 @@ bool VulkanRenderer::createTextureResources() {
 
     const std::vector<uint8_t> whitePixel{255, 255, 255, 255};
     if (!createTexture(whitePixel, 1, 1, fallbackTexture_)) return false;
-    fallbackTextureSet_ = fallbackTexture_.descriptorSet;
+    fallbackTextureSet_ = fallbackTexture_.descriptorSet; { constexpr uint32_t kDetailSize = 512u; std::vector<uint8_t> detailPixels(static_cast<size_t>(kDetailSize) * kDetailSize * 4u); for (uint32_t y = 0; y < kDetailSize; ++y) { for (uint32_t x = 0; x < kDetailSize; ++x) { uint32_t h1 = (x * 374761393u + y * 668265263u) ^ 0x9e3779b9u; h1 = (h1 ^ (h1 >> 13u)) * 1274126177u; uint32_t cx = x >> 2u; uint32_t cy = y >> 2u; uint32_t h2 = (cx * 2246822519u + cy * 3266489917u) ^ 0x85ebca6bu; h2 = (h2 ^ (h2 >> 15u)) * 2246822519u; uint32_t hash = (h1 ^ (h2 >> 3u)); uint8_t val = static_cast<uint8_t>(224u + (hash % 31u)); uint8_t rVar = static_cast<uint8_t>((hash >> 8u) % 5u); uint8_t gVar = static_cast<uint8_t>((hash >> 12u) % 4u); uint8_t bVar = static_cast<uint8_t>((hash >> 16u) % 6u); size_t idx = (static_cast<size_t>(y) * kDetailSize + x) * 4u; detailPixels[idx + 0] = static_cast<uint8_t>(std::min<uint32_t>(255u, val + rVar)); detailPixels[idx + 1] = static_cast<uint8_t>(std::min<uint32_t>(255u, val + gVar)); detailPixels[idx + 2] = static_cast<uint8_t>(std::min<uint32_t>(255u, val + bVar)); detailPixels[idx + 3] = 255u; } } decltype(fallbackTexture_) detailTex{}; if (createTexture(detailPixels, kDetailSize, kDetailSize, detailTex)) { worldDetailImage_ = detailTex.image; worldDetailMemory_ = detailTex.memory; worldDetailView_ = detailTex.view; worldDetailTextureSet_ = detailTex.descriptorSet; } else { worldDetailTextureSet_ = fallbackTextureSet_; } }
     return true;
 }
 
@@ -2005,14 +2005,14 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     float aspect = static_cast<float>(swapchainExtent_.width) /
                    std::max(1.0f, static_cast<float>(swapchainExtent_.height));
     Mat4 view, proj;
-    Vec3 camPos;
-    game.computeCameraMatrices(aspect, view, proj, camPos);
-    Mat4 vp = proj * view;
-    const CameraFrustum frustum = extractCameraFrustum(vp);
+    const Vec3& camPos = cameraPosition;
+    (void)aspect; (void)proj; (void)view;
+    const Mat4& vp = viewProjection;
+    VkDescriptorSet lastBoundSet = VK_NULL_HANDLE; (void)lastBoundSet;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                             0, 1, &fallbackTextureSet_, 0, nullptr);
 
-    for (const auto& box : frameInstances_) {
+    { VkDescriptorSet targetSet = worldDetailTextureSet_ != VK_NULL_HANDLE ? worldDetailTextureSet_ : fallbackTextureSet_; if (targetSet != lastBoundSet) { vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0, 1, &targetSet, 0, nullptr); lastBoundSet = targetSet; } } for (const auto& box : frameInstances_) {
         if (box.vehicleProxy) continue;
         if (!box.assetFile.empty()) {
             const auto available = glbAssetAvailable_.find(box.assetFile);
@@ -2086,7 +2086,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
     VkBuffer lastVb = VK_NULL_HANDLE;
     VkBuffer lastIb = VK_NULL_HANDLE;
     VkDescriptorSet lastDs = VK_NULL_HANDLE;
-    int nyBlvdDrawn = 0;
+    int nyBlvdDrawn = 0; std::vector<std::pair<float, size_t>> forestTreeCandidates;
 
     std::vector<size_t> visibleGlbIndices; visibleGlbIndices.reserve(256); for (size_t idx = 0; idx < frameInstances_.size(); ++idx) { const RenderBoxInstance& box = frameInstances_[idx];
         if (!box.assetModelInstance || box.assetFile.empty()) continue;
@@ -2107,7 +2107,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
         }
-        visibleGlbIndices.push_back(idx); } std::sort(visibleGlbIndices.begin(), visibleGlbIndices.end(), [&](size_t a, size_t b) { return frameInstances_[a].assetFile < frameInstances_[b].assetFile; }); for (size_t idx : visibleGlbIndices) { const RenderBoxInstance& box = frameInstances_[idx]; auto model = gltfModels_.find(box.assetFile); if (model == gltfModels_.end()) continue; const Vec3 modelScale{
+        if (box.assetFile == "forest_trees_scene.glb") { const float treeDist = length(box.position - camPos); if (treeDist <= 125.0f) forestTreeCandidates.push_back({treeDist, idx}); } else { visibleGlbIndices.push_back(idx); } } if (!forestTreeCandidates.empty()) { std::sort(forestTreeCandidates.begin(), forestTreeCandidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; }); const size_t maxTrees = std::min<size_t>(8u, forestTreeCandidates.size()); for (size_t ti = 0; ti < maxTrees; ++ti) visibleGlbIndices.push_back(forestTreeCandidates[ti].second); } std::sort(visibleGlbIndices.begin(), visibleGlbIndices.end(), [&](size_t a, size_t b) { return frameInstances_[a].assetFile < frameInstances_[b].assetFile; }); for (size_t idx : visibleGlbIndices) { const RenderBoxInstance& box = frameInstances_[idx]; auto model = gltfModels_.find(box.assetFile); if (model == gltfModels_.end()) continue; const Vec3 modelScale{
             box.scale.x / std::max(0.001f, model->second.targetDimensions.x),
             box.scale.y / std::max(0.001f, model->second.targetDimensions.y),
             box.scale.z / std::max(0.001f, model->second.targetDimensions.z)
@@ -2168,7 +2168,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         const bool useTraffic = vehicle.isTrafficAI && !vehicle.isPlayerControlled && vehicle.hasTrafficIdentity;
         const Vec3 vDims = useTraffic ? vehicle.trafficDimensions : spec.dimensions;
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, vDims.y * 0.5f, 0.0f};
-        if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 20 || length(modelCenter - camPos) > 180.0f)) continue;
+        if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 12 || length(modelCenter - camPos) > 135.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
                              length(vDims) * 0.5f)) continue;
         if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
@@ -2350,7 +2350,7 @@ void VulkanRenderer::shutdown() {
     if (fallbackTexture_.memory != VK_NULL_HANDLE) {
         vkFreeMemory(device_, fallbackTexture_.memory, nullptr);
     }
-    vkDestroyDescriptorSetLayout(device_, textureSetLayout_, nullptr);
+    if (worldDetailView_ != VK_NULL_HANDLE) { vkDestroyImageView(device_, worldDetailView_, nullptr); worldDetailView_ = VK_NULL_HANDLE; } if (worldDetailImage_ != VK_NULL_HANDLE) { vkDestroyImage(device_, worldDetailImage_, nullptr); worldDetailImage_ = VK_NULL_HANDLE; } if (worldDetailMemory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, worldDetailMemory_, nullptr); worldDetailMemory_ = VK_NULL_HANDLE; } worldDetailTextureSet_ = VK_NULL_HANDLE; vkDestroyDescriptorSetLayout(device_, textureSetLayout_, nullptr);
     for (auto fb : framebuffers_) vkDestroyFramebuffer(device_, fb, nullptr);
     vkDestroyRenderPass(device_, renderPass_, nullptr);
     for (size_t i = 0; i < depthImageViews_.size(); ++i) {
