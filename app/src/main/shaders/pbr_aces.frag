@@ -215,10 +215,10 @@ void main() {
     vec3 V = toCam / max(dist, 0.001);
     vec3 H = safeNormalize(sunDir + V, N);
 
-    // Apply Mobile 4K FSR/CAS Super-Resolution sharpening to hero 3D cars & Lucia
-    vec3 texRgb = (matType == 1 || matType == 2 || matType == 4 || matType == 5 || matType == 9)
-        ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : 0.48))
-       : texture(baseColorSampler, fragTexCoord, -0.15).rgb;
+    // Apply Mobile 4K FSR/CAS Super-Resolution sharpening across all surface materials
+    vec3 texRgb = (matType != 10 && matType != 12)
+        ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : (matType == 0 ? 0.52 : 0.48)))
+        : texture(baseColorSampler, fragTexCoord, -0.15).rgb;
     vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
@@ -301,14 +301,50 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
                 }
             }
         }
+        // Spiderweb impact glass cracks on damaged car windshield & windows
+        if (fragDamage > 0.02) {
+            float gDmg = clamp(fragDamage, 0.0, 1.0);
+            vec3 gp = fragWorldPos - pc.worldPosYaw.xyz;
+            vec2 gUV = vec2(gp.x * 1.35 + gp.z * 0.35, gp.y * 1.85 - 0.95);
+            vec2 imp1 = gUV - vec2(0.18, 0.12);
+            vec2 imp2 = gUV - vec2(-0.34, -0.05);
+            float r1 = length(imp1);
+            float r2 = length(imp2);
+            float a1 = atan(imp1.y, imp1.x);
+            float a2 = atan(imp2.y, imp2.x);
+            float ray1 = smoothstep(0.92 - gDmg * 0.08, 0.99, abs(sin(a1 * 9.0 + sin(r1 * 18.0) * 0.45))) * smoothstep(0.75 + gDmg * 0.55, 0.02, r1);
+            float ring1 = smoothstep(0.86, 0.98, sin(r1 * 28.0 + sin(a1 * 5.0) * 0.9)) * smoothstep(0.62 + gDmg * 0.45, 0.03, r1);
+            float ray2 = smoothstep(0.93 - gDmg * 0.07, 0.99, abs(sin(a2 * 7.0 + cos(r2 * 16.0) * 0.5))) * smoothstep(0.55 + gDmg * 0.40, 0.02, r2);
+            float ring2 = smoothstep(0.88, 0.98, sin(r2 * 26.0 + cos(a2 * 4.0) * 0.8)) * smoothstep(0.45 + gDmg * 0.35, 0.03, r2);
+            float crack = clamp((ray1 + ring1 * 0.8 + (ray2 + ring2 * 0.7) * step(0.32, gDmg)) * gDmg * 1.35, 0.0, 1.0);
+            albedo = mix(albedo, vec3(0.86, 0.92, 0.98), crack * 0.88);
+            materialEmission += vec3(0.18, 0.22, 0.26) * crack * 0.45;
+            roughness = mix(roughness, 0.82, crack * 0.9);
+            metallic = mix(metallic, 0.15, crack * 0.75);
+            N = safeNormalize(N + vec3(imp1.x, imp1.y, r1 - r2) * crack * 0.42, N);
+        }
     } else if (matType == 2) {
         // Ultra-Glossy 4K Automotive Clearcoat (clean body, no dark procedural grid lines)
         roughness = clamp(roughness * 0.42, 0.04, 0.18);
         metallic = clamp(max(metallic, 0.35), 0.35, 0.88);
-        if (fragDamage > 0.55) {
-            float scuff = clamp((fragDamage - 0.55) * 1.1, 0.0, 0.45);
-            roughness = mix(roughness, 0.48, scuff);
-            albedo *= mix(1.0, 0.85, scuff);
+        if (fragDamage > 0.02) {
+            float dmg = clamp(fragDamage, 0.0, 1.0);
+            vec3 dp = fragWorldPos - pc.worldPosYaw.xyz;
+            // High-frequency directional paint scratches
+            float scratchNoise = skyNoise(vec2(dp.z * 18.0 + dp.y * 9.0, dp.x * 14.0 - dp.y * 6.0));
+            float scratchLines = smoothstep(0.72 - dmg * 0.24, 0.94 - dmg * 0.12, scratchNoise);
+            float scratchStreak = smoothstep(0.68 - dmg * 0.20, 0.96, abs(sin(dp.z * 26.0 + dp.y * 19.0 + scratchNoise * 4.5)));
+            float scratches = clamp(scratchLines * 0.7 + scratchStreak * 0.55, 0.0, 1.0) * dmg;
+            // Bent-panel crease darkening
+            float creaseWave = 0.5 + 0.5 * sin(dp.x * 11.0 + dp.y * 7.5 + dp.z * 5.2);
+            float creaseDark = smoothstep(0.35, 0.85, creaseWave) * dmg * 0.55;
+            // Deep bare-metal silver/grey exposed along scratches
+            vec3 bareMetal = vec3(0.58, 0.60, 0.63) * mix(0.72, 1.08, scratchNoise);
+            albedo = mix(albedo, bareMetal, scratches * 0.85);
+            albedo *= (1.0 - creaseDark * 0.48);
+            // Rougher dulled clearcoat along scratched/crumpled zones
+            roughness = mix(roughness, 0.72, clamp(scratches * 0.9 + dmg * 0.38, 0.0, 1.0));
+            metallic = mix(metallic, 0.82, scratches * 0.65);
         }
     } else if (matType == 3) {
         // Mountain Grass & Natural Meadows (4-Species Color Variation + Permanent Mountain Dew)
@@ -354,17 +390,21 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
         roughness = clamp(mix(mix(0.66, 0.92, base), 0.16, mtnWet), 0.15, 0.94);
         metallic = mix(0.04, 0.14, mtnWet);
     } else if (matType == 6) {
-        // Brushed Metal & Architectural Chrome
+        // Natural Wood Grain, Bark & Forest Foliage (FoliageBark4K = 6)
+        float grain = 0.5 + 0.5 * sin(fragWorldPos.y * 4.5 + skyFbm(fragWorldPos.xz * 0.9) * 6.0);
+        float micro = skyNoise(fragWorldPos.xz * 2.2 + vec2(fragWorldPos.y * 1.4));
+        float isLeaf = smoothstep(0.04, 0.14, albedo.g - max(albedo.r, albedo.b));
+        albedo *= mix(0.78, 1.14, grain) * mix(0.88, 1.12, micro);
+        float leafSSS = isLeaf * pow(max(dot(-V, sunDir), 0.0001), 3.0) * 0.28;
+        albedo += vec3(0.45, 0.85, 0.22) * leafSSS;
+        roughness = clamp(mix(mix(0.68, 0.90, grain), 0.48, isLeaf * 0.5), 0.44, 0.94);
+        metallic = 0.02;
+    } else if (matType == 7) {
+        // Brushed Metal & Architectural Chrome (ChromeMetal4K = 7)
         float grain = skyNoise(vec2(fragWorldPos.x * 12.0, fragWorldPos.y * 2.5));
         albedo *= mix(0.92, 1.08, grain);
         roughness = clamp(mix(0.14, 0.34, grain), 0.10, 0.40);
         metallic = clamp(max(metallic, 0.78), 0.75, 0.94);
-    } else if (matType == 7) {
-        // Natural Wood Grain, Bark & Leaves
-        float grain = 0.5 + 0.5 * sin(fragWorldPos.y * 4.5 + skyFbm(fragWorldPos.xz * 0.9) * 6.0);
-        albedo *= mix(0.78, 1.12, grain);
-        roughness = clamp(mix(0.68, 0.90, grain), 0.62, 0.94);
-        metallic = 0.02;
     } else if (matType == 8) {
         vec3 baseRubber = max(albedo, vec3(0.04, 0.044, 0.050));
         albedo = baseRubber * mix(0.82, 1.12, sin(fragTexCoord.y * 50.0) * 0.5 + 0.5);
