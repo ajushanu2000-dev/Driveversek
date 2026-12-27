@@ -2005,9 +2005,10 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     float aspect = static_cast<float>(swapchainExtent_.width) /
                    std::max(1.0f, static_cast<float>(swapchainExtent_.height));
     Mat4 view, proj;
-    const Vec3& camPos = cameraPosition;
-    (void)aspect; (void)proj; (void)view;
-    const Mat4& vp = viewProjection;
+    Vec3 camPos;
+    game.computeCameraMatrices(aspect, view, proj, camPos);
+    Mat4 vp = proj * view;
+    const CameraFrustum frustum = extractCameraFrustum(vp);
     VkDescriptorSet lastBoundSet = VK_NULL_HANDLE; (void)lastBoundSet;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                             0, 1, &fallbackTextureSet_, 0, nullptr);
