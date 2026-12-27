@@ -137,6 +137,14 @@ void main() {
         float gust = sin(phase) * 0.65 + cos(phase * 0.47 + pc.worldPosYaw.x * 0.05) * 0.35;
         localPos.x += gust * extra * 0.24 * tip2;
         localPos.z += (cos(phase * 0.85) * 0.7 + sin(phase * 0.38) * 0.3) * extra * 0.16 * tip2;
+if (matType == 6) {
+    // Independent high-frequency per-leaf flutter layered on branch gust sway (trunks stay anchored at base)
+    float leafMask = smoothstep(0.25, 0.75, tip);
+    float leafFlutter = sin(elapsedTime * 6.8 + pc.worldPosYaw.x * 3.7 + pc.worldPosYaw.z * 4.3 + localPos.y * 5.0) * 0.045 * extra;
+    localPos.x += leafFlutter * leafMask;
+    localPos.y += leafFlutter * 0.35 * leafMask;
+    localPos.z += cos(elapsedTime * 6.2 + pc.worldPosYaw.z * 4.1 + localPos.x * 4.5) * 0.035 * extra * leafMask;
+}
     }
 
     float cy = cos(pc.worldPosYaw.w);
