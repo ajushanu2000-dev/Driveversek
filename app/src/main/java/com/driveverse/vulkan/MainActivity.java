@@ -442,32 +442,32 @@ public final class MainActivity extends NativeActivity {
                                   float shortSide, String title) {
             float cx = width * 0.14f;
             float cy = height * 0.78f;
-            float radius = shortSide * 0.128f;
+            float radius = shortSide * 0.132f;
 
             fill.setShader(new LinearGradient(cx, cy - radius, cx, cy + radius,
-                    Color.argb(0xA8, 0x0F, 0x17, 0x2A),
-                    Color.argb(0xC8, 0x09, 0x0E, 0x1A),
+                    Color.argb(0x78, 0x10, 0x14, 0x1E),
+                    Color.argb(0x98, 0x0A, 0x0D, 0x14),
                     Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, radius, fill);
             fill.setShader(null);
 
-            border.setColor(Color.argb(0x66, 0x38, 0xBD, 0xF8));
+            float prevStrokeWidth = border.getStrokeWidth(); border.setStrokeWidth(2.5f); border.setColor(Color.argb(0x55, 0xFF, 0xFF, 0xFF));
             canvas.drawCircle(cx, cy, radius, border);
-            border.setColor(Color.argb(0x38, 0xE2, 0xE8, 0xF0));
-            canvas.drawCircle(cx, cy, radius * 0.48f, border);
+            border.setStrokeWidth(1.5f); border.setColor(Color.argb(0x28, 0xFF, 0xFF, 0xFF));
+            canvas.drawCircle(cx, cy, radius * 0.48f, border); fill.setColor(Color.argb(0x66, 0xE2, 0xE8, 0xF0)); canvas.drawCircle(cx, cy - radius * 0.74f, 3.5f, fill); canvas.drawCircle(cx, cy + radius * 0.74f, 3.5f, fill); canvas.drawCircle(cx - radius * 0.74f, cy, 3.5f, fill); canvas.drawCircle(cx + radius * 0.74f, cy, 3.5f, fill);
 
             float thumbX = cx + joystickOffsetX * radius * 0.62f;
             float thumbY = cy + joystickOffsetY * radius * 0.62f;
-            float thumbR = radius * 0.30f;
+            float thumbR = radius * 0.32f; fill.setColor(Color.argb(0x50, 0x00, 0x00, 0x00)); canvas.drawCircle(thumbX, thumbY + 3.0f, thumbR + 4.0f, fill);
 
             fill.setShader(new LinearGradient(thumbX, thumbY - thumbR, thumbX, thumbY + thumbR,
-                    Color.argb(0xEE, 0x38, 0xBD, 0xF8),
-                    Color.argb(0xEE, 0x02, 0x84, 0xC7),
+                    Color.argb(0xE8, 0xF8, 0xFA, 0xFC),
+                    Color.argb(0xD8, 0xCB, 0xD5, 0xE1),
                     Shader.TileMode.CLAMP));
             canvas.drawCircle(thumbX, thumbY, thumbR, fill);
             fill.setShader(null);
-            border.setColor(Color.argb(0xCC, 0xE0, 0xF2, 0xFE));
-            canvas.drawCircle(thumbX, thumbY, thumbR, border);
+            border.setStrokeWidth(2.0f); border.setColor(Color.argb(0xAA, 0xFF, 0xFF, 0xFF));
+            canvas.drawCircle(thumbX, thumbY, thumbR, border); border.setStrokeWidth(prevStrokeWidth);
 
             label(canvas, title, cx, cy + radius * 1.26f, subText);
         }
@@ -640,7 +640,7 @@ public final class MainActivity extends NativeActivity {
             }
             float cx = getWidth() * 0.14f;
             float cy = getHeight() * 0.78f;
-            float radius = Math.min(getWidth(), getHeight()) * 0.14f;
+            float radius = Math.min(getWidth(), getHeight()) * 0.132f;
             int action = event.getActionMasked();
             int idx = event.getActionIndex();
             int pid = event.getPointerId(idx);
