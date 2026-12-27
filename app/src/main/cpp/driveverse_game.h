@@ -660,7 +660,13 @@ struct PlayerState {
     bool isDead = false;
     float respawnTimer = 0.0f;
 };
-
+struct SpatialCell {
+                    int cx = 0;
+                    int cz = 0;
+                    Vec3 boundsMin{};
+                    Vec3 boundsMax{};
+                    std::vector<size_t> meshIndices;
+                    };
 
 // ============================================================================
 // Main DriveVerse Game Engine
@@ -701,6 +707,10 @@ public:
     void triggerImpactDamageOnMesh(size_t meshIndex, const Vec3& impactPos, float impactSpeedKmh);
 
     void buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const;
+                    void buildRenderInstances(std::vector<RenderBoxInstance>& out, const Vec3& cameraPos, const Mat4& viewProj) const;
+                    size_t totalSpatialCells() const { return spatialCells_.size(); }
+                    size_t visibleCellsLastFrame() const { return visibleCellsLastFrame_; }
+                    size_t culledStaticMeshesLastFrame() const { return culledStaticMeshesLastFrame_; }
     void computeCameraMatrices(float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const;
 
     const std::vector<VehicleSpec>& vehicleCatalog() const { return catalog_; }
@@ -737,6 +747,7 @@ private:
     void buildVehicleCatalog();
     void buildTrafficVehicleDatabase();
     void buildStaticCityWorld();
+               void rebuildSpatialCellGrid();     
     void buildLights();
     void spawnVehicles();
     void spawnNPCsAndFootball();
@@ -766,6 +777,10 @@ private:
     std::vector<TrafficVehicleProfile> trafficDatabase_;
     std::vector<VehicleInstance> vehicles_;
     std::vector<StaticMesh> staticMeshes_;
+               std::vector<SpatialCell> spatialCells_;
+               std::vector<size_t> globalMacroMeshIndices_;
+               mutable size_t visibleCellsLastFrame_ = 0;
+               mutable size_t culledStaticMeshesLastFrame_ = 0;     
     std::vector<DebrisChunk> debris_;
     std::vector<PointLight> lights_;
     std::vector<WalkingNPC> npcs_;
