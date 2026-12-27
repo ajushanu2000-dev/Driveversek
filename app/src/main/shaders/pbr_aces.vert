@@ -119,10 +119,13 @@ void main() {
         localPos.y -= dent * abs(ripple) * 0.10;
         localPos.x += dent * ripple * 0.06;
     } else if (matType != 8 && extra > 0.001 && localPos.y > 0.0) {
-        // 4K Waving Forest grass & foliage wind displacement
-        float sway = sin(elapsedTime * 2.6 + pc.worldPosYaw.x * 0.16 + pc.worldPosYaw.z * 0.16);
-        localPos.x += sway * extra * 0.20;
-        localPos.z += cos(elapsedTime * 2.1 + pc.worldPosYaw.z * 0.14) * extra * 0.14;
+       // Multi-frequency organic wind displacement for 3D mountain grass & forest foliage
+float tip = clamp(localPos.y * 1.4, 0.0, 1.0);
+float tip2 = tip * tip;
+float phase = elapsedTime * 2.5 + pc.worldPosYaw.x * 0.17 + pc.worldPosYaw.z * 0.13;
+float gust = sin(phase) * 0.65 + cos(phase * 0.47 + pc.worldPosYaw.x * 0.05) * 0.35;
+localPos.x += gust * extra * 0.24 * tip2;
+localPos.z += (cos(phase * 0.85) * 0.7 + sin(phase * 0.38) * 0.3) * extra * 0.16 * tip2;
     }
 
     float cy = cos(pc.worldPosYaw.w);
