@@ -121,7 +121,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
 
     // Static ground plane
     {
-        JPH::BoxShapeSettings floorShape(JPH::Vec3(2000.0f, 1.0f, 2000.0f));
+        JPH::BoxShapeSettings floorShape(JPH::Vec3(11200.0f, 1.0f, 11200.0f));
         JPH::BodyCreationSettings floorSettings(
             floorShape.Create().Get(), JPH::RVec3(0.0, -1.0, 0.0),
             JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
@@ -395,7 +395,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
                 game.playerMutable().position.x = v.position.x;
                 game.playerMutable().position.z = v.position.z;
             }
-        } if (static_cast<int>(i) == activeIdx && i < impl_->suspOffset.size()) { const float jerk = (v.speedKmh - impl_->prevSpeedKmh[i]) / std::max(clampedDt, 0.001f); const float roadBump = std::sin(v.position.x * 0.45f + v.position.z * 0.45f) * std::min(std::fabs(v.speedKmh) * 0.004f, 0.09f); const float accelImpulse = std::clamp(-jerk * 0.0012f, -0.10f, 0.10f); impl_->suspVel[i] += (accelImpulse + roadBump - 48.0f * impl_->suspOffset[i] - 9.5f * impl_->suspVel[i]) * clampedDt; impl_->suspOffset[i] = std::clamp(impl_->suspOffset[i] + impl_->suspVel[i] * clampedDt, -0.14f, 0.16f); const float baseGroundY = 0.0f; v.position.y = baseGroundY + impl_->suspOffset[i]; impl_->prevSpeedKmh[i] = v.speedKmh; }
+        } if (static_cast<int>(i) == activeIdx && i < impl_->suspOffset.size()) { const float jerk = (v.speedKmh - impl_->prevSpeedKmh[i]) / std::max(clampedDt, 0.001f); const float roadBump = std::sin(v.position.x * 0.45f + v.position.z * 0.45f) * std::min(std::fabs(v.speedKmh) * 0.004f, 0.09f); const float accelImpulse = std::clamp(-jerk * 0.0012f, -0.10f, 0.10f); impl_->suspVel[i] += (accelImpulse + roadBump - 48.0f * impl_->suspOffset[i] - 9.5f * impl_->suspVel[i]) * clampedDt; impl_->suspOffset[i] = std::clamp(impl_->suspOffset[i] + impl_->suspVel[i] * clampedDt, -0.14f, 0.16f); const float hC = worldGroundHeight({v.position.x, 0.0f, v.position.z}); const float sinY = std::sin(v.yawRad); const float cosY = std::cos(v.yawRad); const float hFL = worldGroundHeight({v.position.x - 0.96f * cosY + 1.40f * sinY, 0.0f, v.position.z + 0.96f * sinY + 1.40f * cosY}); const float hFR = worldGroundHeight({v.position.x + 0.96f * cosY + 1.40f * sinY, 0.0f, v.position.z - 0.96f * sinY + 1.40f * cosY}); const float hRL = worldGroundHeight({v.position.x - 0.96f * cosY - 1.40f * sinY, 0.0f, v.position.z + 0.96f * sinY - 1.40f * cosY}); const float hRR = worldGroundHeight({v.position.x + 0.96f * cosY - 1.40f * sinY, 0.0f, v.position.z - 0.96f * sinY - 1.40f * cosY}); const float wheelAvg = (hFL + hFR + hRL + hRR) * 0.25f; const float maxWheel = std::max(std::max(hFL, hFR), std::max(hRL, hRR)); const float baseGroundY = std::max(wheelAvg, std::max(hC + 0.04f, maxWheel - 0.16f)); v.position.y = std::max(baseGroundY, baseGroundY + impl_->suspOffset[i]); impl_->prevSpeedKmh[i] = v.speedKmh; }
     }
 
     if (activeIdx < 0 && !impl_->playerBody.IsInvalid()) {
