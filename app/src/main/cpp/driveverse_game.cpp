@@ -3562,7 +3562,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                                 o.yawRad, {1.0f, 0.96f, 0.82f}, 0.9f, 0.0f, 1.8f, 0.0f,
                                 MaterialType4K::GlassSkyscraper4K, 0.0f});
         } */
-    }
+    
 
     // 4. 5v5 Football players + Referee + Ball
     for (const auto& a : football_.actors) {
