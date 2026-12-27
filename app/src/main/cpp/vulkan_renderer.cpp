@@ -1828,11 +1828,7 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
 
 void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
     if (!initialized_) return;
-    game.buildRenderInstances(frameInstances_);
-    for (RenderBoxInstance& box : frameInstances_) {
-        if (box.mainCharacter) box.assetFile = mainCharacterAsset_;
-    }
-
+ 
     const float aspect = static_cast<float>(swapchainExtent_.width) /
                          std::max(1.0f, static_cast<float>(swapchainExtent_.height));
     Mat4 view, projection;
@@ -1840,6 +1836,10 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
     game.computeCameraMatrices(aspect, view, projection, cameraPosition);
     const Mat4 viewProjection = projection * view;
     const CameraFrustum frustum = extractCameraFrustum(viewProjection);
+   game.buildRenderInstances(frameInstances_, cameraPosition, viewProjection);
+    for (RenderBoxInstance& box : frameInstances_) {
+        if (box.mainCharacter) box.assetFile = mainCharacterAsset_;
+    }
 
         int loadedThisFrame = 0;
     for (const VehicleInstance& vehicle : game.vehicles()) {
@@ -2049,7 +2049,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
     VkDescriptorSet lastDs = VK_NULL_HANDLE;
     int nyBlvdDrawn = 0;
 
-    for (const RenderBoxInstance& box : frameInstances_) {
+    std::vector<size_t> visibleGlbIndices; visibleGlbIndices.reserve(256); for (size_t idx = 0; idx < frameInstances_.size(); ++idx) { const RenderBoxInstance& box = frameInstances_[idx];
         if (!box.assetModelInstance || box.assetFile.empty()) continue;
         const auto available = glbAssetAvailable_.find(box.assetFile);
         if (available == glbAssetAvailable_.end() || !available->second ||
@@ -2068,7 +2068,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
         }
-        const Vec3 modelScale{
+        visibleGlbIndices.push_back(idx); } std::sort(visibleGlbIndices.begin(), visibleGlbIndices.end(), [&](size_t a, size_t b) { return frameInstances_[a].assetFile < frameInstances_[b].assetFile; }); for (size_t idx : visibleGlbIndices) { const RenderBoxInstance& box = frameInstances_[idx]; auto model = gltfModels_.find(box.assetFile); if (model == gltfModels_.end()) continue; const Vec3 modelScale{
             box.scale.x / std::max(0.001f, model->second.targetDimensions.x),
             box.scale.y / std::max(0.001f, model->second.targetDimensions.y),
             box.scale.z / std::max(0.001f, model->second.targetDimensions.z)
