@@ -311,16 +311,22 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
             albedo *= mix(1.0, 0.85, scuff);
         }
     } else if (matType == 3) {
-        // Mountain Grass & Natural Meadows
+        // Mountain Grass & Natural Meadows (4-Species Color Variation + Permanent Mountain Dew)
         float moisture = skyFbm(fragWorldPos.xz * 0.08);
+        float patchId = skyFbm(fragWorldPos.xz * 0.022 + vec2(3.1, 7.4));
         float micro = skyNoise(fragWorldPos.xz * 1.6);
-        vec3 lushGrass = albedo * vec3(0.78, 1.12, 0.72);
-        vec3 goldenGrass = albedo * vec3(1.16, 1.06, 0.68);
-        albedo = mix(lushGrass, goldenGrass, moisture * 0.65) * mix(0.86, 1.14, micro);
-        float translucency = pow(max(dot(-V, sunDir), 0.0001), 4.0) * 0.16;
+        vec3 lushGrass = albedo * vec3(0.76, 1.14, 0.70);
+        vec3 goldenGrass = albedo * vec3(1.22, 1.10, 0.62);
+        vec3 deepTurf = albedo * vec3(0.56, 0.88, 0.52);
+        vec3 sageSedge = albedo * vec3(0.96, 1.02, 0.72);
+        vec3 speciesCol = (patchId > 0.62) ? goldenGrass : ((patchId > 0.42) ? lushGrass : ((patchId > 0.26) ? sageSedge : deepTurf));
+        albedo = mix(speciesCol, lushGrass, moisture * 0.35) * mix(0.86, 1.14, micro);
+        float mtnDew = smoothstep(3.0, 14.0, fragWorldPos.y) * 0.82;
+        albedo *= (1.0 - mtnDew * 0.22);
+        float translucency = pow(max(dot(-V, sunDir), 0.0001), 4.0) * 0.20;
         albedo += vec3(0.92, 1.00, 0.56) * translucency;
-        roughness = clamp(mix(0.68, 0.90, micro), 0.60, 0.95);
-        metallic = 0.02;
+        roughness = clamp(mix(mix(0.68, 0.88, micro), 0.22, mtnDew), 0.18, 0.92);
+        metallic = 0.03;
     } else if (matType == 4) {
         // Weathered Concrete, Plaster & Building Walls
         float wNoise = skyFbm(fragWorldPos.xz * 0.18 + vec2(0.0, fragWorldPos.y * 0.22));
@@ -330,7 +336,7 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
         roughness = clamp(mix(0.64, 0.94, wNoise), 0.60, 0.96);
         metallic = min(metallic, 0.06);
     } else if (matType == 5) {
-        // Triplanar Stratified Mountain Rock, Cliffs & Brick
+        // Always-Wet Triplanar Stratified Mountain Rock, Cliffs & Brick (Wet without rain!)
         vec3 triW = pow(max(abs(N), vec3(0.001)), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 0.001);
         float nXY = skyFbm(fragWorldPos.xy * 0.24);
@@ -338,12 +344,15 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
         float nYZ = skyFbm(fragWorldPos.yz * 0.24);
         float base = nYZ * triW.x + nXZ * triW.y + nXY * triW.z;
         float strata = 0.5 + 0.5 * sin(fragWorldPos.y * 0.65 + base * 5.0);
-        float crack = smoothstep(0.28, 0.42, base);
-        float moss = smoothstep(0.55, 0.85, N.y) * smoothstep(0.35, 0.72, nXZ);
-        albedo *= mix(0.76, 1.14, strata) * mix(0.72, 1.0, crack);
-        albedo = mix(albedo, vec3(0.18, 0.30, 0.14), moss * 0.58);
-        roughness = clamp(mix(0.68, 0.94, base), 0.62, 0.96);
-        metallic = 0.04;
+        float crack = smoothstep(0.26, 0.42, base);
+        float moss = smoothstep(0.50, 0.82, N.y) * smoothstep(0.35, 0.72, nXZ);
+        float mtnWet = smoothstep(2.0, 12.0, fragWorldPos.y) * 0.92 + smoothstep(0.18, 0.42, 1.0 - clamp(N.y, 0.0, 1.0)) * 0.25;
+        mtnWet = clamp(mtnWet, 0.0, 1.0);
+        albedo *= mix(0.74, 1.14, strata) * mix(0.68, 1.0, crack);
+        albedo = mix(albedo, vec3(0.15, 0.27, 0.11), moss * 0.62);
+        albedo *= (1.0 - mtnWet * 0.34);
+        roughness = clamp(mix(mix(0.66, 0.92, base), 0.16, mtnWet), 0.15, 0.94);
+        metallic = mix(0.04, 0.14, mtnWet);
     } else if (matType == 6) {
         // Brushed Metal & Architectural Chrome
         float grain = skyNoise(vec2(fragWorldPos.x * 12.0, fragWorldPos.y * 2.5));
@@ -384,6 +393,8 @@ float foam = smoothstep(0.74, 0.94, crest);
 vec3 deepWater = vec3(0.015, 0.085, 0.18);
 vec3 shallowWater = vec3(0.04, 0.28, 0.38);
 albedo = mix(deepWater, shallowWater, crest);
+        float sss = pow(max(dot(-V, sunDir), 0.0001), 3.5) * smoothstep(0.45, 0.92, crest) * 0.42;
+        albedo += vec3(0.06, 0.48, 0.45) * sss;
 albedo = mix(albedo, vec3(0.88, 0.94, 0.98), foam * 0.75);
 roughness = mix(0.05, 0.38, foam);
 metallic = mix(0.62, 0.08, foam);
@@ -447,7 +458,7 @@ vec3 neonBounce = mix(vec3(0.06, 0.45, 0.55), vec3(0.55, 0.10, 0.40), 0.5 + 0.5 
 vec3 giBounce = (vec3(0.24, 0.16, 0.10) * lampPool * 0.45 + neonBounce * nyBlvdZone * 0.35) * (0.45 + 0.55 * (1.0 - abs(N.y)));
 ambient += giBounce * albedo * (1.0 - metallic * 0.6);
 
-    float reflStrength = (matType == 2) ? 1.05 : ((matType == 1 || matType == 10) ? 0.75 : (matType == 0 ? 0.62 : (matType == 9 ? 0.08 : 0.16)));
+    float reflStrength = (matType == 2) ? 1.05 : ((matType == 1 || matType == 10) ? 0.75 : (matType == 0 ? 0.62 : ((matType == 5 && fragWorldPos.y > 3.0) ? 0.52 : (matType == 9 ? 0.08 : 0.16))));
     vec3 groundRefl  = vec3(0.06, 0.08, 0.12);
     vec3 horizonRefl = vec3(0.98, 0.62, 0.34);
     vec3 zenithRefl  = vec3(0.14, 0.26, 0.56);
