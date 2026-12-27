@@ -374,9 +374,20 @@ void main() {
         float micro = skyNoise(fragWorldPos.xz * 2.2 + vec2(fragWorldPos.y * 1.4));
         float isLeaf = smoothstep(0.04, 0.14, albedo.g - max(albedo.r, albedo.b));
         albedo *= mix(0.78, 1.14, grain) * mix(0.88, 1.12, micro);
-        float leafSSS = isLeaf * pow(max(dot(-V, sunDir), 0.0001), 3.0) * 0.28;
+       /*  float leafSSS = isLeaf * pow(max(dot(-V, sunDir), 0.0001), 3.0) * 0.28;
         albedo += vec3(0.45, 0.85, 0.22) * leafSSS;
         roughness = clamp(mix(mix(0.68, 0.90, grain), 0.48, isLeaf * 0.5), 0.44, 0.94);
+        metallic = 0.02; */
+        // Enhanced seasonal leaf detection, leaf-vein / bark-ridge micro-detail & backlit sun SSS
+        float barkRidges = 0.5 + 0.5 * sin(fragWorldPos.x * 18.0 + fragWorldPos.z * 18.0 + skyFbm(fragWorldPos.xz * 3.5 + vec2(0.0, fragWorldPos.y * 0.8)) * 5.0);
+        float autumnLeaf = smoothstep(0.08, 0.22, albedo.r - albedo.b) * smoothstep(0.04, 0.18, albedo.g - albedo.b);
+        float leafMask = clamp(max(isLeaf, autumnLeaf * 0.85), 0.0, 1.0);
+        float leafVein = 0.5 + 0.5 * sin(fragTexCoord.x * 28.0 + abs(fragTexCoord.y - 0.5) * 34.0 + micro * 2.4);
+        albedo *= mix(mix(0.76, 1.12, barkRidges), mix(0.84, 1.16, leafVein), leafMask);
+        float sssFactor = pow(max(dot(V, -L), 0.0), 3.0) * sunIntensity * 0.45 * leafMask;
+        vec3 sssTint = mix(vec3(0.42, 0.90, 0.24), vec3(0.98, 0.72, 0.20), autumnLeaf);
+        albedo += sssTint * sssFactor;
+        roughness = clamp(mix(mix(0.66, 0.92, grain * barkRidges), 0.44, leafMask * 0.6), 0.38, 0.94);
         metallic = 0.02;
     } else if (matType == 7) {
         // Brushed Metal & Architectural Chrome (ChromeMetal4K = 7)
