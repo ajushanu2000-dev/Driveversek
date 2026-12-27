@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <utility>
+#include <cstdint>
+#include <unordered_map>
 
 namespace driveverse {
 
@@ -12,7 +14,14 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kKmhToMps = 1.0f / 3.6f;
 constexpr float kMpsToKmh = 3.6f;
 constexpr float kWorldHalfExtent = 11200.0f; // 22.4 km x 22.4 km = 501.76 km^2 open world
-
+struct FrustumPlanes6 { float p[6][4]{}; bool valid = false; };
+FrustumPlanes6 extractFrustumPlanes6(const Mat4& vp) {
+    FrustumPlanes6 f; if (std::fabs(vp.m[11]) <= 1e-4f && std::fabs(vp.m[14]) <= 1e-4f) return f; const float* m = vp.m;
+    auto setP = [&](int i, float a, float b, float c, float d) { const float len = std::sqrt(a*a + b*b + c*c); if (len > 1e-6f) { f.p[i][0]=a/len; f.p[i][1]=b/len; f.p[i][2]=c/len; f.p[i][3]=d/len; } };
+    setP(0, m[3]+m[0], m[7]+m[4], m[11]+m[8], m[15]+m[12]); setP(1, m[3]-m[0], m[7]-m[4], m[11]-m[8], m[15]-m[12]); setP(2, m[3]+m[1], m[7]+m[5], m[11]+m[9], m[15]+m[13]);
+    setP(3, m[3]-m[1], m[7]-m[5], m[11]-m[9], m[15]-m[13]); setP(4, m[3]+m[2], m[7]+m[6], m[11]+m[10], m[15]+m[14]); setP(5, m[3]-m[2], m[7]-m[6], m[11]-m[10], m[15]-m[14]); f.valid = true; return f; }
+bool isAabbInsideFrustum(const FrustumPlanes6& f, const Vec3& bmin, const Vec3& bmax) {
+    constexpr float kPad = 2.0f; for (int i = 0; i < 6; ++i) { const float px = (f.p[i][0] >= 0.0f) ? (bmax.x + kPad) : (bmin.x - kPad); const float py = (f.p[i][1] >= 0.0f) ? (bmax.y + kPad) : (bmin.y - kPad); const float pz = (f.p[i][2] >= 0.0f) ? (bmax.z + kPad) : (bmin.z - kPad); if (f.p[i][0]*px + f.p[i][1]*py + f.p[i][2]*pz + f.p[i][3] < 0.0f) return false; } return true; }
 float worldGroundHeight(const Vec3& position) {
     // Cathedral & Minecraft City dirt plateau across the river
     if (position.x >= 285.0f && position.x <= 480.0f &&
@@ -1244,7 +1253,10 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
         push("Valley_Barn_" + tag, "SouthwestWindmillValley", MeshKind::CupmarkedStone, {fx, 3.6f, fz}, {16.0f, 7.2f, 11.0f}, (f % 2 == 0) ? Vec3{0.64f, 0.18f, 0.16f} : Vec3{0.76f, 0.72f, 0.64f}, 0.80f, 0.05f);
         push("Valley_PastureWall_" + tag, "SouthwestWindmillValley", MeshKind::CupmarkedStone, {fx + 18.0f, 0.75f, fz}, {14.0f, 1.5f, 0.9f}, {0.56f, 0.54f, 0.50f}, 0.92f, 0.02f);
     }
+    rebuildSpatialCellGrid();
 }
+void DriveVerseGame::rebuildSpatialCellGrid() { spatialCells_.clear(); globalMacroMeshIndices_.clear(); constexpr float kCellSize = 120.0f; std::unordered_map<int64_t, size_t> cellLookup;
+for (size_t i = 0; i < staticMeshes_.size(); ++i) { const StaticMesh& m = staticMeshes_[i]; const float maxDim = std::max({m.scale.x, m.scale.y, m.scale.z}); if (maxDim >= 180.0f) { globalMacroMeshIndices_.push_back(i); continue; } const int cx = static_cast<int>(std::floor(m.position.x / kCellSize)); const int cz = static_cast<int>(std::floor(m.position.z / kCellSize)); const int64_t key = (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz); const Vec3 half = m.scale * 0.5f; const float maxXZ = std::max(half.x, half.z); const Vec3 mMin{m.position.x - maxXZ, m.position.y - half.y, m.position.z - maxXZ}; const Vec3 mMax{m.position.x + maxXZ, m.position.y + half.y, m.position.z + maxXZ}; auto it = cellLookup.find(key); if (it == cellLookup.end()) { cellLookup[key] = spatialCells_.size(); spatialCells_.push_back(SpatialCell{cx, cz, mMin, mMax, {i}}); } else { SpatialCell& cell = spatialCells_[it->second]; cell.boundsMin = {std::min(cell.boundsMin.x, mMin.x), std::min(cell.boundsMin.y, mMin.y), std::min(cell.boundsMin.z, mMin.z)}; cell.boundsMax = {std::max(cell.boundsMax.x, mMax.x), std::max(cell.boundsMax.y, mMax.y), std::max(cell.boundsMax.z, mMax.z)}; cell.meshIndices.push_back(i); } } }
 
 // ============================================================================
 // 34+ Dynamic Point Lights (24 City Streetlights + 6 Cathedral + 4 Stadium)
@@ -3263,19 +3275,20 @@ void DriveVerseGame::setGraphicsPreset(GraphicsPreset preset) {
     }
 }
 
-void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const {
+void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes) const { buildRenderInstances(outBoxes, player_.position, Mat4{}); }
+void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBoxes, const Vec3& cameraPos, const Mat4& viewProj) const {
     outBoxes.clear();
     outBoxes.reserve(staticMeshes_.size() + vehicles_.size() * 11 + npcs_.size() + 40);
-
+    const FrustumPlanes6 frustum = extractFrustumPlanes6(viewProj); visibleCellsLastFrame_ = 0; culledStaticMeshesLastFrame_ = 0;
     // 1. Static 4K world (352 meshes with per-surface 4K PBR material types)
-    for (const auto& m : staticMeshes_) {
+    auto emitStaticMesh = [&](const StaticMesh& m) {
         const float maxDim = std::max(m.scale.x, std::max(m.scale.y, m.scale.z));
         if (maxDim < 180.0f) {
-            const float dx = m.position.x - player_.position.x;
-            const float dz = m.position.z - player_.position.z;
+            const float dx = m.position.x - cameraPos.x;
+            const float dz = m.position.z - cameraPos.z;
             const float distSq = dx * dx + dz * dz;
             const float cullDist = (maxDim >= 18.0f) ? 2200.0f : ((maxDim >= 4.0f) ? 650.0f : 240.0f);
-            if (distSq > cullDist * cullDist) continue;
+            if (distSq > cullDist * cullDist) { ++culledStaticMeshesLastFrame_; return; } if (frustum.valid) { const Vec3 half{m.scale.x * 0.5f, m.scale.y * 0.5f, m.scale.z * 0.5f}; if (!isAabbInsideFrustum(frustum, {m.position.x - half.x, m.position.y - half.y, m.position.z - half.z}, {m.position.x + half.x, m.position.y + half.y, m.position.z + half.z})) { ++culledStaticMeshesLastFrame_; return; } }
 }
         RenderBoxInstance box{m.position, m.scale, m.yawRad, m.albedo,
                               m.roughness, m.metallic, 0.0f, m.windStrength,
@@ -3301,7 +3314,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
                 MaterialType4K::GlassSkyscraper4K, 0.0f};
             outBoxes.push_back(std::move(glassCrack));
         }
-    }
+    }; for (size_t idx : globalMacroMeshIndices_) { if (idx < staticMeshes_.size()) emitStaticMesh(staticMeshes_[idx]); } for (const auto& cell : spatialCells_) { const float cx = 0.5f * (cell.boundsMin.x + cell.boundsMax.x) - cameraPos.x; const float cz = 0.5f * (cell.boundsMin.z + cell.boundsMax.z) - cameraPos.z; if (cx * cx + cz * cz > 2400.0f * 2400.0f) { culledStaticMeshesLastFrame_ += static_cast<decltype(culledStaticMeshesLastFrame_)>(cell.meshIndices.size()); continue; } if (frustum.valid && !isAabbInsideFrustum(frustum, cell.boundsMin, cell.boundsMax)) { culledStaticMeshesLastFrame_ += static_cast<decltype(culledStaticMeshesLastFrame_)>(cell.meshIndices.size()); continue; } ++visibleCellsLastFrame_; for (size_t idx : cell.meshIndices) { if (idx < staticMeshes_.size()) emitStaticMesh(staticMeshes_[idx]); } }
 
     // 2. All 33 vehicles with 4K multi-part detail: clearcoat body, tinted glass cabin,
     //    chrome front grille, 4 rubber/alloy wheels, headlights, brake lights & articulated doors
