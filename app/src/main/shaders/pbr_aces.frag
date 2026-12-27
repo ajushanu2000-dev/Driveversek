@@ -11,7 +11,7 @@ layout(set = 0, binding = 0) uniform sampler2D baseColorSampler;
 // Strictly 128 bytes (Vulkan 1.1 Android GPU guaranteed minimum)
 layout(push_constant) uniform PushConstants {
     mat4 mvp;
-    vec4 worldPosYaw;                 // pos.x, pos.y, pos.z, yawRad
+    vec4 worldPosYaw;                 // pos.x, pos.y, pos.z, yawRad (sky dome: timeOfDay hours)
     vec4 albedoRoughness;             // rgb + roughness
     vec4 metallicEmissiveWindTime;    // metallic, emissive, windStrength / carDamage / walkSpeed, elapsedTime
     vec4 camXZSunMat;                 // camX, camZ, sunIntensity, packed(matType + clearcoat*0.5)
@@ -23,6 +23,35 @@ float hash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
     return fract((p.x + p.y) * p.z);
+}
+
+// Unique lightweight 2D noise helpers for Stylized Skybox (Mali-G57 safe)
+float skyHash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float skyNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = skyHash(i);
+    float b = skyHash(i + vec2(1.0, 0.0));
+    float c = skyHash(i + vec2(0.0, 1.0));
+    float d = skyHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float skyFbm(vec2 p) {
+    float v = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 3; ++i) {
+        v += amp * skyNoise(p);
+        p = p * 2.03 + vec2(13.7, 7.3);
+        amp *= 0.5;
+    }
+    return v;
 }
 
 vec3 safeNormalize(vec3 value, vec3 fallback) {
@@ -61,31 +90,115 @@ void main() {
     vec3 fillDir = vec3(-0.62, 0.37,  0.68);
     float tTime = pc.metallicEmissiveWindTime.w;
 
-    // Dramatic GTA 6 / Payback 3 Golden-Dusk Sky Dome + Glowing Sun + Moving Clouds
+    // Mali-G57-safe GLSL 450 Stylized Skybox (Josephy5/Stylized-Skybox / MinionsArt port)
     if (matType == 12) {
-        vec3 dir = safeNormalize(fragWorldPos, vec3(0.0, 1.0, 0.0));
-        float h = clamp(dir.y, 0.0, 1.0);
-        vec3 horizon  = vec3(0.96, 0.50, 0.26);
-        vec3 midBand  = vec3(0.28, 0.32, 0.62);
-        vec3 zenith   = vec3(0.04, 0.12, 0.36);
-        vec3 sky = mix(horizon, midBand, smoothstep(0.0, 0.24, h));
-        sky = mix(sky, zenith, smoothstep(0.18, 0.76, h));
-
-        float sunAmt = max(dot(dir, sunDir), 0.0);
-        float s2 = sunAmt * sunAmt;
-        float s8 = s2 * s2 * s2 * s2;
-        float sunDisk = smoothstep(0.9960, 0.9992, sunAmt);
-        sky += vec3(1.0, 0.58, 0.26) * s8 * 0.72;
-        sky += vec3(1.0, 0.95, 0.80) * sunDisk * 2.6;
-
-        if (dir.y > 0.02) {
-            vec2 cuv = (dir.xz / (dir.y + 0.22)) * 1.45 + vec2(tTime * 0.018, tTime * 0.007);
-            float w = sin(cuv.x * 1.8 + sin(cuv.y * 1.4)) * 0.5
-                    + cos(cuv.y * 2.2 - sin(cuv.x * 1.6)) * 0.5;
-            float cloud = smoothstep(0.20, 0.78, w) * smoothstep(0.02, 0.20, dir.y) * 0.65;
-            vec3 cloudLit = mix(vec3(0.32, 0.30, 0.48), vec3(1.0, 0.84, 0.66), s2 * 0.72 + 0.28);
-            sky = mix(sky, cloudLit, cloud);
+        float timeOfDay = pc.worldPosYaw.w;
+        if (timeOfDay <= 0.001) {
+            timeOfDay = 14.0;
         }
+        float t = pc.metallicEmissiveWindTime.w;
+        vec3 dir = safeNormalize(fragWorldPos - pc.worldPosYaw.xyz, vec3(0.0, 1.0, 0.0));
+
+        float sunPhase = (timeOfDay - 6.0) * (6.2831853 / 24.0);
+        vec3 skySunDir = safeNormalize(vec3(cos(sunPhase), sin(sunPhase), 0.28), vec3(0.0, 1.0, 0.0));
+        vec3 moonDir = -skySunDir;
+
+        float dayAmount = smoothstep(-0.12, 0.28, skySunDir.y);
+        float sunsetAmount = clamp(1.0 - abs(skySunDir.y) * 4.0, 0.0, 1.0) * smoothstep(-0.22, 0.04, skySunDir.y);
+        float nightAmount = 1.0 - smoothstep(-0.18, 0.14, skySunDir.y);
+
+        // Multi-band stylized sky gradients (zenith -> mid -> horizon)
+        vec3 dayZenith   = vec3(0.09, 0.38, 0.88);
+        vec3 dayMid      = vec3(0.24, 0.62, 0.96);
+        vec3 dayHorizon  = vec3(0.68, 0.86, 0.99);
+
+        vec3 setZenith   = vec3(0.24, 0.14, 0.42);
+        vec3 setMid      = vec3(0.92, 0.38, 0.32);
+        vec3 setHorizon  = vec3(1.00, 0.68, 0.24);
+
+        vec3 ngtZenith   = vec3(0.015, 0.028, 0.085);
+        vec3 ngtMid      = vec3(0.032, 0.055, 0.145);
+        vec3 ngtHorizon  = vec3(0.075, 0.110, 0.240);
+
+        float weightSum = max(dayAmount + sunsetAmount + nightAmount, 0.0001);
+        vec3 zenithCol  = (dayZenith * dayAmount + setZenith * sunsetAmount + ngtZenith * nightAmount) / weightSum;
+        vec3 midCol     = (dayMid * dayAmount + setMid * sunsetAmount + ngtMid * nightAmount) / weightSum;
+        vec3 horizonCol = (dayHorizon * dayAmount + setHorizon * sunsetAmount + ngtHorizon * nightAmount) / weightSum;
+
+        float h = clamp(dir.y, 0.0, 1.0);
+        vec3 sky = mix(horizonCol, midCol, smoothstep(0.0, 0.28, h));
+        sky = mix(sky, zenithCol, smoothstep(0.22, 0.82, h));
+
+        // Crisp stylized horizon glow band
+        float horizonGlow = pow(max(1.0 - abs(dir.y), 0.0001), 6.0);
+        vec3 glowTint = mix(horizonCol * 1.15, vec3(1.0, 0.54, 0.22), sunsetAmount);
+        sky += glowTint * horizonGlow * (0.28 * dayAmount + 0.52 * sunsetAmount + 0.18 * nightAmount);
+
+        // Crisp stylized Sun disc + warm sun halo
+        float sunDot = max(dot(dir, skySunDir), 0.0);
+        float sunDisc = smoothstep(0.9978, 0.9990, sunDot);
+        float sunHalo = pow(max(sunDot, 0.0001), 14.0);
+        float sunVisible = smoothstep(-0.10, 0.05, skySunDir.y) * smoothstep(-0.04, 0.02, dir.y);
+        vec3 sunCoreColor = mix(vec3(1.0, 0.96, 0.82), vec3(1.0, 0.72, 0.34), sunsetAmount);
+        vec3 sunHaloColor = mix(vec3(1.0, 0.86, 0.58), vec3(1.0, 0.44, 0.18), sunsetAmount);
+        sky += sunHaloColor * sunHalo * (0.55 + 0.45 * sunsetAmount) * sunVisible;
+        sky += sunCoreColor * sunDisc * 3.2 * sunVisible;
+
+        // Crisp stylized Crescent Moon + cool moonlight halo
+        float moonDot = max(dot(dir, moonDir), 0.0);
+        vec3 moonCutDir = safeNormalize(moonDir + vec3(0.022, 0.014, 0.0), moonDir);
+        float moonCutDot = max(dot(dir, moonCutDir), 0.0);
+        float moonDisc = smoothstep(0.9974, 0.9986, moonDot);
+        float crescentCutout = smoothstep(0.9970, 0.9982, moonCutDot);
+        float crescentMoon = clamp(moonDisc - crescentCutout, 0.0, 1.0);
+        float moonHalo = pow(max(moonDot, 0.0001), 18.0);
+        float moonVisible = max(nightAmount, sunsetAmount * 0.45) * smoothstep(-0.02, 0.05, moonDir.y) * smoothstep(-0.04, 0.02, dir.y);
+        sky += vec3(0.32, 0.48, 0.88) * moonHalo * 0.42 * moonVisible;
+        sky += vec3(0.92, 0.96, 1.00) * crescentMoon * 2.4 * moonVisible;
+
+        // Stylized 2-layer procedural scrolling clouds on upper hemisphere
+        float cloudMask = 0.0;
+        if (dir.y > 0.015) {
+            vec2 baseUv = dir.xz / (dir.y + 0.24);
+            float layer1 = skyFbm(baseUv * 1.15 + vec2(t * 0.016, t * 0.006));
+            float layer2 = skyFbm(baseUv * 2.10 + vec2(-t * 0.024, t * 0.011) + vec2(4.2, 9.1));
+            float cloudDensity = layer1 * 0.65 + layer2 * 0.35;
+            float horizonFade = smoothstep(0.015, 0.18, dir.y);
+            cloudMask = smoothstep(0.46, 0.62, cloudDensity) * horizonFade;
+
+            vec3 dayCloudBase = vec3(0.76, 0.86, 0.97);
+            vec3 dayCloudRim  = vec3(1.00, 0.99, 0.95);
+            vec3 setCloudBase = vec3(0.98, 0.44, 0.34);
+            vec3 setCloudRim  = vec3(1.00, 0.82, 0.42);
+            vec3 ngtCloudBase = vec3(0.06, 0.09, 0.19);
+            vec3 ngtCloudRim  = vec3(0.22, 0.32, 0.56);
+
+            vec3 cloudBase = (dayCloudBase * dayAmount + setCloudBase * sunsetAmount + ngtCloudBase * nightAmount) / weightSum;
+            vec3 cloudRim  = (dayCloudRim * dayAmount + setCloudRim * sunsetAmount + ngtCloudRim * nightAmount) / weightSum;
+
+            float sunRim = pow(max(sunDot, 0.0001), 4.0) * sunVisible;
+            float edgeHighlight = clamp((1.0 - smoothstep(0.48, 0.72, cloudDensity)) * 0.7 + sunRim * 0.55 + layer2 * 0.25, 0.0, 1.0);
+            vec3 cloudColor = mix(cloudBase, cloudRim, edgeHighlight);
+            sky = mix(sky, cloudColor, cloudMask * mix(0.82, 0.68, nightAmount));
+        }
+
+        // Twinkling procedural night stars (masked above horizon, behind clouds, scaled by nightAmount)
+        float starMask = smoothstep(0.06, 0.24, dir.y) * (1.0 - cloudMask) * nightAmount;
+        if (starMask > 0.001) {
+            vec2 starUv = (dir.xz / (dir.y + 0.35)) * 42.0;
+            vec2 starCell = floor(starUv);
+            vec2 starLocal = fract(starUv) - 0.5;
+            float hStar = skyHash(starCell);
+            if (hStar > 0.90) {
+                vec2 offset = vec2(skyHash(starCell + 1.7), skyHash(starCell + 5.3)) - 0.5;
+                float d = length(starLocal - offset * 0.55);
+                float core = smoothstep(0.16, 0.02, d);
+                float twinkle = 0.55 + 0.45 * sin(t * 2.5 + hStar * 6.28);
+                vec3 starTint = mix(vec3(0.78, 0.88, 1.0), vec3(1.0, 0.93, 0.78), fract(hStar * 17.3));
+                sky += starTint * core * twinkle * starMask * 1.45;
+            }
+        }
+
         outColor = vec4(sqrt(max(acesFast(sky), vec3(0.0001))), 1.0);
         return;
     }
