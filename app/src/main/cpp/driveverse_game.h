@@ -668,6 +668,15 @@ struct SpatialCell {
                     Vec3 boundsMax{};
                     std::vector<size_t> meshIndices;
                     };
+struct ProceduralTreeInstance {
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    float trunkRadius = 0.38f;
+    float trunkHeight = 6.5f;
+    float crownRadius = 3.2f;
+    float yawRad = 0.0f;
+    uint8_t species = 0; // 0=Pine, 1=Oak, 2=AutumnMaple, 3=CoastalPalm, 4=RoadsideBirch, 5=Bush
+    uint32_t seed = 0;
+};
 
 // ============================================================================
 // Main DriveVerse Game Engine
@@ -720,6 +729,7 @@ public:
     const std::vector<VehicleInstance>& vehicles() const { return vehicles_; }
     std::vector<VehicleInstance>& vehiclesMutable() { return vehicles_; }
     const std::vector<StaticMesh>& staticMeshes() const { return staticMeshes_; }
+    const std::vector<ProceduralTreeInstance>& trees() const { return trees_; }
     const std::vector<PointLight>& lights() const { return lights_; }
     const std::vector<WalkingNPC>& npcs() const { return npcs_; }
     std::vector<WalkingNPC>& npcsMutable() { return npcs_; }
@@ -783,6 +793,7 @@ private:
                mutable size_t visibleCellsLastFrame_ = 0;
                mutable size_t culledStaticMeshesLastFrame_ = 0;     
     std::vector<DebrisChunk> debris_;
+    std::vector<ProceduralTreeInstance> trees_;
     std::vector<PointLight> lights_;
     std::vector<WalkingNPC> npcs_;
     FootballMatchState football_;
