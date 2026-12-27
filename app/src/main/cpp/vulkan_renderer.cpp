@@ -1948,7 +1948,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
 
     float dayFactor = clampf(std::sin((game.timeOfDayHours() - 6.0f) * (3.14159f / 12.0f)), 0.05f, 1.0f);
     VkClearValue clears[2]{};
-        clears[0].color = {{0.88f * dayFactor + 0.08f, 0.52f * dayFactor + 0.06f, 0.42f * dayFactor + 0.14f, 1.0f}};
+        float sunY = std::sin((game.timeOfDayHours() - 6.0f) * (6.2831853f / 24.0f)); float dayAmt = clampf((sunY + 0.12f) / 0.40f, 0.0f, 1.0f); float setAmt = clampf(1.0f - std::fabs(sunY) * 4.0f, 0.0f, 1.0f) * clampf((sunY + 0.22f) / 0.26f, 0.0f, 1.0f); float ngtAmt = 1.0f - clampf((sunY + 0.18f) / 0.32f, 0.0f, 1.0f); float wSum = std::max(dayAmt + setAmt + ngtAmt, 0.0001f); clears[0].color = {{(0.38f * dayAmt + 0.92f * setAmt + 0.04f * ngtAmt) / wSum, (0.68f * dayAmt + 0.48f * setAmt + 0.06f * ngtAmt) / wSum, (0.95f * dayAmt + 0.28f * setAmt + 0.14f * ngtAmt) / wSum, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
 
     VkRenderPassBeginInfo rpBI{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -2218,12 +2218,12 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         VkDeviceSize skyOffset = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &cubeVertexBuffer_, &skyOffset);
         PushConstants3D skyPc{};
-        Mat4 skyModel = Mat4::translateRotateScale(camPos, 0.0f, {900.0f, 900.0f, 900.0f});
+        Mat4 skyModel = Mat4::translateRotateScale(camPos, 0.0f, {2200.0f, 2200.0f, 2200.0f});
         skyPc.mvp = vp * skyModel;
         skyPc.worldPosYaw[0] = camPos.x;
         skyPc.worldPosYaw[1] = camPos.y;
         skyPc.worldPosYaw[2] = camPos.z;
-        skyPc.worldPosYaw[3] = 0.0f;
+        skyPc.worldPosYaw[3] = game.timeOfDayHours();
         skyPc.albedoRoughness[0] = 1.0f;
         skyPc.albedoRoughness[1] = 1.0f;
         skyPc.albedoRoughness[2] = 1.0f;
