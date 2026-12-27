@@ -90,6 +90,7 @@ private:
         Vec3 wheelPivot;
         bool isWheel = false;
         bool isFrontWheel = false;
+        bool isGlass = false;
         float metallic = 1.0f;
         float roughness = 1.0f;
         float emissive = 0.0f;
