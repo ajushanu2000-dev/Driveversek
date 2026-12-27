@@ -83,7 +83,7 @@ struct JoltPhysicsWorld::Impl {
     std::unique_ptr<JPH::TempAllocatorImpl> tempAllocator;
     std::unique_ptr<JPH::JobSystemThreadPool> jobSystem;
     std::unique_ptr<JPH::PhysicsSystem> physicsSystem;
-    std::vector<JPH::BodyID> staticBodies;
+    std::vector<JPH::BodyID> staticBodies; struct SolidAabb { float x = 0.0f; float z = 0.0f; float hx = 0.0f; float hz = 0.0f; float yawRad = 0.0f; float minY = 0.0f; float maxY = 0.0f; }; std::vector<SolidAabb> staticBoxes;
     std::vector<JPH::BodyID> vehicleBodies;
     std::vector<float> vehicleHalfHeights;
     JPH::BodyID playerBody; std::vector<float> suspOffset; std::vector<float> suspVel; std::vector<float> prevSpeedKmh;
@@ -133,7 +133,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
     // Static building/landmark/wall colliders
     for (const StaticMesh& m : game.staticMeshes()) {
         if (m.name == "SouthTunnel_Arch" || m.name == "East_Tunnel_Entrance" || m.name == "PetrolStation_Canopy") continue;
-        if (m.name.find("Sidewalk_") != 0 && (m.scale.y < 0.6f || (m.position.y - m.scale.y * 0.5f) > 2.6f)) continue;
+        const bool isStructure = (m.kind == MeshKind::Building || m.kind == MeshKind::Landmark || m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral || m.kind == MeshKind::VoxelTower || m.kind == MeshKind::PetrolStation || m.name.find("House") != std::string::npos || m.name.find("Village") != std::string::npos || m.name.find("Downtown") != std::string::npos || m.name.find("Wall") != std::string::npos || m.name.find("Building") != std::string::npos); if (!isStructure && m.name.find("Sidewalk_") != 0 && (m.scale.y < 0.6f || (m.position.y - m.scale.y * 0.5f) > 2.6f)) continue;
         if (m.name.find("Sidewalk_") != 0 && (m.kind == MeshKind::LightPole || (m.scale.x < 1.8f && m.scale.z < 1.8f))) continue;
         const bool solid =
             m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
@@ -160,7 +160,7 @@ void JoltPhysicsWorld::initialize(const DriveVerseGame& game) {
             JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yawRad),
             JPH::EMotionType::Static, Layers::NON_MOVING);
         bcs.mFriction = 0.6f;
-        bcs.mRestitution = 0.2f;
+        bcs.mRestitution = 0.2f; if (m.name.find("Sidewalk_") != 0 && m.kind != MeshKind::Bridge) { impl_->staticBoxes.push_back({m.position.x, m.position.z, hx, hz, m.yawRad, m.position.y - hy, m.position.y + hy}); }
         JPH::BodyID id = bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
         if (!id.IsInvalid()) impl_->staticBodies.push_back(id);
     }
@@ -351,7 +351,7 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             PlayerState& pm = game.playerMutable();
             pm.position.x = static_cast<float>(cpos.GetX());
             pm.position.z = static_cast<float>(cpos.GetZ());
-            pm.position.y = std::max(0.0f, static_cast<float>(cpos.GetY()) - Impl::kHumanCenterYOffset);
+            pm.position.y = std::max(0.0f, static_cast<float>(cpos.GetY()) - Impl::kHumanCenterYOffset); const float groundY = worldGroundHeight(pm.position); const float dyGround = groundY - pm.position.y; if (dyGround > 0.0f && dyGround <= 0.40f) { pm.position.y = groundY; if (pm.velocity.y < 0.0f) pm.velocity.y = 0.0f; } else if (pm.position.y < groundY) { pm.position.y = groundY; if (pm.velocity.y < 0.0f) pm.velocity.y = 0.0f; } else if (dyGround < -0.02f) { pm.velocity.y = std::max(pm.velocity.y - 9.81f * clampedDt, -25.0f); pm.position.y = std::max(groundY, pm.position.y + pm.velocity.y * clampedDt); if (pm.position.y <= groundY + 0.01f) pm.velocity.y = 0.0f; } const float humanRadius = 0.38f; const auto& catRef = game.vehicleCatalog(); for (size_t vi = 0; vi < vehicles.size(); ++vi) { const VehicleInstance& v = vehicles[vi]; Vec3 dims{1.9f, 1.5f, 4.4f}; if (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catRef.size()) { dims = (v.isTrafficAI && !v.isPlayerControlled && v.hasTrafficIdentity) ? v.trafficDimensions : catRef[static_cast<size_t>(v.specIndex)].dimensions; } if (pm.position.y > v.position.y + dims.y + 0.4f || pm.position.y + 1.75f < v.position.y) continue; const float hx = std::max(0.45f, dims.x * 0.48f); const float hz = std::max(0.85f, dims.z * 0.48f); const float dx = pm.position.x - v.position.x; const float dz = pm.position.z - v.position.z; const float cosY = std::cos(v.yawRad); const float sinY = std::sin(v.yawRad); const float lx = dx * cosY - dz * sinY; const float lz = dx * sinY + dz * cosY; const float limX = hx + humanRadius; const float limZ = hz + humanRadius; if (std::fabs(lx) < limX && std::fabs(lz) < limZ) { const float penX = limX - std::fabs(lx); const float penZ = limZ - std::fabs(lz); float nLx = 0.0f; float nLz = 0.0f; float push = 0.0f; if (penX < penZ) { nLx = (lx >= 0.0f) ? 1.0f : -1.0f; push = penX; } else { nLz = (lz >= 0.0f) ? 1.0f : -1.0f; push = penZ; } const float wNx = nLx * cosY + nLz * sinY; const float wNz = -nLx * sinY + nLz * cosY; pm.position.x += wNx * push; pm.position.z += wNz * push; if (std::fabs(v.speedKmh) > 8.0f) { const float speedMs = std::fabs(v.speedKmh) / 3.6f; const float kb = std::clamp(speedMs * 0.85f, 3.0f, 18.0f); pm.velocity.x = wNx * kb + v.velocity.x * 0.45f; pm.velocity.z = wNz * kb + v.velocity.z * 0.45f; pm.velocity.y = std::max(pm.velocity.y, std::clamp(speedMs * 0.25f, 1.8f, 5.5f)); pm.fallTimer = std::max(pm.fallTimer, 1.2f); } } } for (const auto& b : impl_->staticBoxes) { if (pm.position.y > b.maxY + 0.1f || pm.position.y + 1.70f < b.minY) continue; const float dx = pm.position.x - b.x; const float dz = pm.position.z - b.z; const float maxR = b.hx + b.hz + humanRadius + 1.0f; if (std::fabs(dx) > maxR || std::fabs(dz) > maxR) continue; const float cosY = std::cos(b.yawRad); const float sinY = std::sin(b.yawRad); const float lx = dx * cosY - dz * sinY; const float lz = dx * sinY + dz * cosY; const float limX = b.hx + humanRadius; const float limZ = b.hz + humanRadius; if (std::fabs(lx) < limX && std::fabs(lz) < limZ) { const float penX = limX - std::fabs(lx); const float penZ = limZ - std::fabs(lz); float nLx = 0.0f; float nLz = 0.0f; float push = 0.0f; if (penX < penZ) { nLx = (lx >= 0.0f) ? 1.0f : -1.0f; push = penX; } else { nLz = (lz >= 0.0f) ? 1.0f : -1.0f; push = penZ; } const float wNx = nLx * cosY + nLz * sinY; const float wNz = -nLx * sinY + nLz * cosY; pm.position.x += wNx * push; pm.position.z += wNz * push; const float vDot = pm.velocity.x * wNx + pm.velocity.z * wNz; if (vDot < 0.0f) { pm.velocity.x -= wNx * vDot; pm.velocity.z -= wNz * vDot; } } }
         } else {
             impl_->playerCharacter->SetPosition(
                 JPH::RVec3(p.position.x, 200.0f, p.position.z));
@@ -463,7 +463,7 @@ void JoltPhysicsWorld::shutdown() {
     }
     impl_->npcBodies.clear(); for (JPH::BodyID id : impl_->debrisBodies) { if (!id.IsInvalid()) { bi.RemoveBody(id); bi.DestroyBody(id); } } impl_->debrisBodies.clear();
     impl_->vehicleBodies.clear();
-    impl_->staticBodies.clear();
+    impl_->staticBodies.clear(); impl_->staticBoxes.clear();
     impl_->vehicleHalfHeights.clear();
     impl_->playerCharacter.reset();
     impl_->jobSystem.reset();
