@@ -552,7 +552,7 @@ int main() {
         assert(foundTerrain);
         assert(foundOuterDistrict);
     }
-    std::cout << "ALL DRIVEVERSE 4K ULTRA C++17 TESTS PASSED!\n"
+    /* 19. Verify camera-driven spatial cell frustum culling and streaming */ { assert(game.totalSpatialCells() >= 20); Mat4 proj = Mat4::perspective(60.0f * (3.14159265f / 180.0f), 16.0f / 9.0f, 0.25f, 3500.0f); Vec3 camPos{0.0f, 6.0f, 0.0f}; Vec3 up{0.0f, 1.0f, 0.0f}; Mat4 vpNorth = proj * Mat4::lookAt(camPos, {0.0f, 6.0f, -50.0f}, up); std::vector<RenderBoxInstance> culledNorth; game.buildRenderInstances(culledNorth, camPos, vpNorth); assert(game.visibleCellsLastFrame() > 0); assert(game.visibleCellsLastFrame() < game.totalSpatialCells()); assert(game.culledStaticMeshesLastFrame() > 0); Mat4 vpSouth = proj * Mat4::lookAt(camPos, {0.0f, 6.0f, 50.0f}, up); std::vector<RenderBoxInstance> culledSouth; game.buildRenderInstances(culledSouth, camPos, vpSouth); assert(game.visibleCellsLastFrame() > 0); assert(game.visibleCellsLastFrame() < game.totalSpatialCells()); assert(game.culledStaticMeshesLastFrame() > 0); } std::cout << "ALL DRIVEVERSE 4K ULTRA C++17 TESTS PASSED!\n"
               << "  Graphics Preset: Ultra4K (" << game.graphicsConfig().textureResolution
               << "x" << game.graphicsConfig().textureResolution << " PBR + "
               << game.graphicsConfig().msaaSamples << "x MSAA + "
