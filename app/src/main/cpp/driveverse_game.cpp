@@ -1259,6 +1259,53 @@ push("AirportCargo_" + std::to_string(k + 1), "InternationalAirport", MeshKind::
     { const Vec3 grassSpecies[4] = {{0.18f, 0.46f, 0.14f}, {0.62f, 0.56f, 0.18f}, {0.36f, 0.48f, 0.34f}, {0.10f, 0.30f, 0.12f}}; const float grassHeights[4] = {0.45f, 1.05f, 1.60f, 2.20f}; const float xMin[2] = {-560.0f, 160.0f}; const float xMax[2] = {-150.0f, 480.0f}; int mRockIdx = 0; int mGrassIdx = 0; int mPineIdx = 0; for (int side = 0; side < 2; ++side) { for (float z = -440.0f; z >= -980.0f; z -= 90.0f) { for (float x = xMin[side]; x <= xMax[side]; x += 95.0f) { const float jx = x + std::sin(z * 0.031f + x * 0.019f) * 14.0f; const float jz = z + std::cos(x * 0.027f - z * 0.017f) * 14.0f; const float gy = worldGroundHeight({jx, 0.0f, jz}); const float rh = 9.0f + std::fabs(std::sin(jx * 0.013f + jz * 0.011f)) * 18.0f; const std::string rtag = std::to_string(++mRockIdx); push("WetMtn_Rock_" + rtag, "NorthWetMountains", MeshKind::CupmarkedStone, {jx, gy + rh * 0.35f, jz}, {28.0f, rh, 24.0f}, {0.26f, 0.28f, 0.31f}, 0.18f, 0.16f); push("WetMtn_Ledge_" + rtag, "NorthWetMountains", MeshKind::CupmarkedStone, {jx + 8.0f, gy + rh * 0.18f, jz - 6.0f}, {16.0f, rh * 0.55f, 15.0f}, {0.20f, 0.23f, 0.26f}, 0.18f, 0.18f); for (int gs = 0; gs < 4; ++gs) { const float ang = static_cast<float>(gs) * 1.5708f + jx * 0.05f; const float gx = jx + std::cos(ang) * 20.0f; const float gz = jz + std::sin(ang) * 18.0f; const float ggy = worldGroundHeight({gx, 0.0f, gz}); const float gh = grassHeights[(mGrassIdx + gs) % 4]; const int gIdx = ++mGrassIdx;
     push("WetMtn_Grass_" + std::to_string(gIdx), "NorthWetMountains", MeshKind::ForestGrassPatch, {gx, ggy + gh * 0.5f, gz}, {4.2f + static_cast<float>(gs) * 0.6f, gh, 4.2f + static_cast<float>(gs) * 0.5f}, grassSpecies[gIdx % 4], 0.62f, 0.04f); } if ((mRockIdx % 2) == 0) { const float px = jx - 16.0f; const float pz = jz + 14.0f; const float pgy = worldGroundHeight({px, 0.0f, pz}); const float ph = 11.0f + static_cast<float>(mPineIdx % 3) * 3.5f; push("WetMtn_Pine_" + std::to_string(++mPineIdx), "NorthWetMountains", MeshKind::ForestTree, {px, pgy + ph * 0.5f, pz}, {4.6f, ph, 4.6f}, {0.10f, 0.28f, 0.12f}, 0.68f, 0.02f); } } } } }
     { const float vy = worldGroundHeight({102.0f, 0.0f, -404.0f}); push("FoothillVillage_Lane", "FoothillVillage", MeshKind::CupmarkedStone, {102.0f, vy + 0.08f, -404.0f}, {66.0f, 0.16f, 8.5f}, {0.34f, 0.35f, 0.38f}, 0.52f, 0.08f); const float hx[5] = {82.0f, 104.0f, 124.0f, 88.0f, 118.0f}; const float hz[5] = {-419.0f, -421.0f, -418.0f, -388.0f, -387.0f}; const float hw[5] = {10.5f, 11.5f, 9.8f, 12.0f, 10.8f}; const float hh[5] = {5.2f, 6.0f, 4.8f, 5.6f, 5.4f}; const float hd[5] = {8.5f, 9.0f, 8.0f, 8.8f, 8.4f}; const Vec3 wallCol[5] = {{0.88f, 0.82f, 0.72f}, {0.56f, 0.68f, 0.58f}, {0.82f, 0.70f, 0.48f}, {0.58f, 0.66f, 0.76f}, {0.76f, 0.46f, 0.42f}}; const Vec3 roofCol[5] = {{0.68f, 0.28f, 0.18f}, {0.28f, 0.32f, 0.38f}, {0.44f, 0.26f, 0.16f}, {0.22f, 0.24f, 0.28f}, {0.26f, 0.36f, 0.30f}}; for (int v = 0; v < 5; ++v) { const std::string vtag = std::to_string(v + 1); const float hy = worldGroundHeight({hx[v], 0.0f, hz[v]}); const float doorDir = (hz[v] < -404.0f) ? 1.0f : -1.0f; push("VillageHouse_Plinth_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.4f, hz[v]}, {hw[v] + 1.2f, 0.8f, hd[v] + 1.2f}, {0.46f, 0.45f, 0.43f}, 0.78f, 0.04f); push("VillageHouse_Walls_" + vtag, "FoothillVillage", MeshKind::Cathedral, {hx[v], hy + 0.8f + hh[v] * 0.5f, hz[v]}, {hw[v], hh[v], hd[v]}, wallCol[v], 0.72f, 0.04f); push("VillageHouse_RoofBase_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 0.8f, hz[v]}, {hw[v] + 1.4f, 1.6f, hd[v] + 1.4f}, roofCol[v], 0.60f, 0.08f); push("VillageHouse_RoofPeak_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + hh[v] + 2.2f, hz[v]}, {hw[v] + 0.8f, 1.4f, hd[v] * 0.55f}, roofCol[v] * 0.88f, 0.58f, 0.08f); push("VillageHouse_Chimney_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v] + hw[v] * 0.28f, hy + 0.8f + hh[v] + 3.1f, hz[v] - hd[v] * 0.2f}, {1.1f, 2.6f, 1.1f}, {0.48f, 0.30f, 0.24f}, 0.82f, 0.04f); push("VillageHouse_DoorFrame_" + vtag, "FoothillVillage", MeshKind::CupmarkedStone, {hx[v], hy + 0.8f + 1.35f, hz[v] + doorDir * (hd[v] * 0.5f + 0.08f)}, {2.1f, 2.7f, 0.24f}, {0.32f, 0.22f, 0.14f}, 0.68f, 0.04f); push("VillageHouse_Door_" + vtag, "FoothillVillage", MeshKind::Building, {hx[v], hy + 0.8f + 1.25f, hz[v] + doorDir * (hd[v] * 0.5f + 0.14f)}, {1.5f, 2.3f, 0.18f}, {0.52f, 0.34f, 0.18f}, 0.56f, 0.06f); } } { const float beltX[6] = {-300.0f, -180.0f, -60.0f, 60.0f, 180.0f, 300.0f}; const float beltZ[4] = {-540.0f, -480.0f, -420.0f, -360.0f}; int fIdx = 0; for (int ix = 0; ix < 6; ++ix) { for (int iz = 0; iz < 4; ++iz) { const float jx = std::sin(static_cast<float>(ix * 7 + iz * 13)) * 18.0f; const float jz = std::cos(static_cast<float>(ix * 11 + iz * 5)) * 14.0f; const float tx = std::clamp(beltX[ix] + jx, -320.0f, 320.0f); const float tz = std::clamp(beltZ[iz] + jz, -560.0f, -340.0f); if (std::fabs(tx) < 36.0f || std::hypot(tx - 102.0f, tz + 404.0f) < 35.0f) continue; const float ty = worldGroundHeight({tx, 0.0f, tz}); const float scXZ = 18.0f + static_cast<float>((ix + iz) % 3) * 4.5f; const float scY = 14.0f + static_cast<float>((ix * 3 + iz) % 3) * 3.5f; const float yaw = static_cast<float>((ix * 5 + iz * 3) % 12) * 0.52f; push("WetMtn_ForestTrees_" + std::to_string(++fIdx), "NorthWetMountains", MeshKind::ForestTree, {tx, ty + scY * 0.5f, tz}, {scXZ, scY, scXZ}, {0.92f, 0.96f, 0.92f}, 0.88f, 0.0f, 0.32f, yaw, "forest_trees_scene.glb", true); } } }
+    const Vec3 roadColor{0.105f, 0.110f, 0.118f};
+    {
+        trees_.clear(); trees_.reserve(1280);
+        auto th = [](uint32_t s) -> uint32_t { uint32_t h = s * 747796405u + 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return (h >> 22u) ^ h; };
+        auto hf = [&](uint32_t s) -> float { return static_cast<float>(th(s) & 0x00FFFFFFu) / static_cast<float>(0x01000000u); };
+        auto addT = [&](float tx, float tz, uint8_t sp, uint32_t s) {
+            const float ty = worldGroundHeight({tx, 0.0f, tz});
+            const float r0 = hf(s + 1u), r1 = hf(s + 2u), r2 = hf(s + 3u);
+            ProceduralTreeInstance t; t.position = {tx, ty, tz}; t.yawRad = r2 * 6.2831853f; t.species = sp; t.seed = s;
+            if (sp == 5) { t.trunkRadius = 0.0f; t.trunkHeight = 0.0f; t.crownRadius = 0.9f + 0.7f * r0; }
+            else if (sp == 3) { t.trunkRadius = 0.28f + 0.08f * r0; t.trunkHeight = 7.5f + 3.5f * r1; t.crownRadius = 2.8f + r0; }
+            else if (sp == 0) { t.trunkRadius = 0.34f + 0.14f * r0; t.trunkHeight = 6.2f + 4.0f * r1; t.crownRadius = 2.4f + 1.3f * r0; }
+            else if (sp == 4) { t.trunkRadius = 0.24f + 0.08f * r0; t.trunkHeight = 5.4f + 2.2f * r1; t.crownRadius = 2.3f + 0.8f * r0; }
+            else { t.trunkRadius = 0.36f + 0.16f * r0; t.trunkHeight = 5.8f + 2.8f * r1; t.crownRadius = 3.0f + 1.5f * r0; }
+            trees_.push_back(t);
+        };
+        uint32_t sg = 1001u; int n = 0;
+        while (n < 550) {
+            const uint32_t s = sg++; const float tx = -580.0f + 1160.0f * hf(s * 3u + 1u), tz = -1050.0f + 720.0f * hf(s * 3u + 2u);
+            if (std::fabs(tx) < 34.0f || std::hypot(tx - 102.0f, tz + 404.0f) < 52.0f || worldGroundHeight({tx, 0.0f, tz}) < -0.5f) continue;
+            const uint32_t r = th(s * 7u) % 100u; addT(tx, tz, (r < 42u) ? 0 : (r < 68u) ? 1 : (r < 86u) ? 2 : 5, s); ++n;
+        }
+             n = 0;
+        for (int i = 0; i < 45 && n < 180; ++i) {
+            const float zb = -320.0f + static_cast<float>(i) * 14.5f;
+            if (std::fabs(std::fmod(std::fabs(zb) + 20.0f, 80.0f) - 20.0f) < 12.0f) continue;
+            for (int side = -1; side <= 1 && n < 180; side += 2) { const uint32_t s = sg++; addT(static_cast<float>(side) * (15.0f + 7.0f * hf(s)), zb, ((th(s) % 2u) == 0u) ? 4 : 1, s); ++n; }
+        }
+        for (int i = 0; i < 120 && n < 180; ++i) { const uint32_t s = sg++; addT(((i % 2) == 0 ? -1.0f : 1.0f) * (16.5f + 5.0f * hf(s)), -1040.0f + static_cast<float>(i) * 5.8f, (i % 3 == 0) ? 1 : 4, s); ++n; }
+        n = 0;
+        while (n < 140) {
+            const uint32_t s = sg++; const bool m = (n >= 70);
+            const float tx = m ? (-60.0f + 460.0f * hf(s * 5u + 1u)) : (-420.0f + 840.0f * hf(s * 5u + 1u));
+            const float tz = m ? (2310.0f + 175.0f * hf(s * 5u + 2u)) : (248.0f + 137.0f * hf(s * 5u + 2u));
+            if (std::fabs(tx) < 22.0f || (m && tx > 120.0f && tx < 400.0f && tz > 2350.0f && tz < 2410.0f)) continue;
+            addT(tx, tz, ((th(s * 11u) % 10u) < 7u) ? 3 : 5, s); ++n;
+        }
+        n = 0;
+        while (n < 350) {
+            const uint32_t s = sg++; const uint32_t z = th(s * 13u) % 3u; float tx = 0.0f, tz = 0.0f;
+            if (z == 0u) { tx = -2150.0f + 700.0f * hf(s * 3u + 1u); tz = 1450.0f + 700.0f * hf(s * 3u + 2u); }
+            else if (z == 1u) { tx = 1450.0f + 700.0f * hf(s * 3u + 1u); tz = -2150.0f + 700.0f * hf(s * 3u + 2u); if (std::fabs(tx - 1800.0f) < 95.0f && std::fabs(tz + 1800.0f) < 95.0f) continue; }
+            else { const float a = hf(s * 3u + 1u) * 6.2831853f, rad = 750.0f + 900.0f * hf(s * 3u + 2u); tx = std::cos(a) * rad; tz = std::sin(a) * rad; }
+            if (std::fabs(tx) < 28.0f || std::fabs(tz) < 28.0f || std::fabs(std::fabs(tx) - 1800.0f) < 24.0f || std::fabs(std::fabs(tz) - 1800.0f) < 24.0f || worldGroundHeight({tx, 0.0f, tz}) < -0.5f) continue;
+            const uint32_t r = th(s * 17u) % 100u; addT(tx, tz, (r < 38u) ? 1 : (r < 62u) ? 2 : (r < 84u) ? 0 : 5, s); ++n;
+        }   
+    }
     push("North_Connector_Highway", "HighwayRing", MeshKind::Road, {0.0f, 0.01f, -425.0f}, {22.0f, 0.08f, 160.0f}, roadColor, 0.24f, 0.38f); push("South_Connector_Causeway", "HighwayRing", MeshKind::Road, {0.0f, 0.05f, 452.5f}, {18.0f, 0.10f, 300.0f}, roadColor, 0.24f, 0.38f); for (int r = 0; r < 8; ++r) { const float rx = 478.0f + static_cast<float>(r) * 10.0f; const float ry = 1.15f - (static_cast<float>(r) / 7.0f) * (1.15f - 0.02f); push("East_Castle_Connector_Ramp_" + std::to_string(r + 1), "HighwayRing", MeshKind::Road, {rx, ry, 0.0f}, {11.0f, 0.12f, 16.0f}, roadColor, 0.24f, 0.38f); } push("West_Island_Causeway", "HighwayRing", MeshKind::Road, {-567.5f, 0.04f, 0.0f}, {170.0f, 0.10f, 16.0f}, roadColor, 0.24f, 0.38f); for (int a = 0; a < 5; ++a) { const float ax = 16.0f + static_cast<float>(a) * 12.0f; const float ay = worldGroundHeight({ax, 0.0f, -404.0f}) + 0.05f; push("FoothillVillage_Access_" + std::to_string(a + 1), "FoothillVillage", MeshKind::Road, {ax, ay, -404.0f}, {14.0f, 0.10f, 10.0f}, roadColor, 0.24f, 0.38f); } push("AlpineObservatory_Spur", "AlpineObservatory", MeshKind::Road, {90.0f, worldGroundHeight({90.0f, 0.0f, -2600.0f}) + 0.05f, -2600.0f}, {180.0f, 0.10f, 16.0f}, roadColor, 0.24f, 0.38f); push("ContainerPort_Spur", "ContainerPort", MeshKind::Road, {2400.0f, 0.04f, 65.0f}, {16.0f, 0.08f, 130.0f}, roadColor, 0.24f, 0.38f); push("MarinaResort_Spur", "MarinaResort", MeshKind::Road, {65.0f, 0.02f, 2400.0f}, {130.0f, 0.08f, 16.0f}, roadColor, 0.24f, 0.38f); push("CanyonMesa_Spur", "CanyonMesa", MeshKind::Road, {-2400.0f, 0.02f, 98.0f}, {16.0f, 0.08f, 196.0f}, roadColor, 0.24f, 0.38f); push("TechPark_Spur_W", "NortheastTechPark", MeshKind::Road, {900.0f, 0.01f, -1800.0f}, {1800.0f, 0.08f, 16.0f}, roadColor, 0.24f, 0.38f); push("TechPark_Spur_S", "NortheastTechPark", MeshKind::Road, {1800.0f, 0.01f, -900.0f}, {16.0f, 0.08f, 1800.0f}, roadColor, 0.24f, 0.38f); push("WindmillValley_Spur_E", "SouthwestWindmillValley", MeshKind::Road, {-900.0f, 0.01f, 1800.0f}, {1800.0f, 0.08f, 16.0f}, roadColor, 0.24f, 0.38f); push("WindmillValley_Spur_N", "SouthwestWindmillValley", MeshKind::Road, {-1800.0f, 0.01f, 900.0f}, {16.0f, 0.08f, 1800.0f}, roadColor, 0.24f, 0.38f); rebuildSpatialCellGrid();
 }
 void DriveVerseGame::rebuildSpatialCellGrid() { spatialCells_.clear(); globalMacroMeshIndices_.clear(); constexpr float kCellSize = 120.0f; std::unordered_map<int64_t, size_t> cellLookup;
@@ -3690,8 +3737,152 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
             outBoxes.push_back({lowerMid, {0.09f, 0.09f, player_.handIK.forearmLen}, 0.0f,
                                 {0.88f, 0.70f, 0.56f}, 0.7f, 0.0f, 0.0f, 0.0f,
                                 MaterialType4K::SkinFabric4K, 0.0f});
+      
+    // Procedural Multi-Species Trees & Bushes (3-Tier Distance LOD + Individual 3D Leaves + Falling Leaves)
+    {
+        auto hash01 = [](uint32_t s) -> float {
+            s = s * 747796405u + 2891336453u;
+            s = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+            s = (s >> 22u) ^ s;
+            return static_cast<float>(s & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+        };
+        auto speciesColor = [&](uint8_t sp, uint32_t seed) -> Vec3 {
+            const float t = hash01(seed + 91u);
+            switch (sp) {
+                case 0: return {0.06f + 0.04f * t, 0.24f + 0.08f * t, 0.10f + 0.04f * t}; // Deep Pine emerald
+                case 1: return {0.12f + 0.08f * t, 0.36f + 0.10f * t, 0.09f + 0.04f * t}; // Rich Oak green
+                case 2: return (t < 0.5f) ? Vec3{0.82f + 0.12f * t, 0.38f + 0.22f * t, 0.06f}
+                                          : Vec3{0.72f + 0.16f * t, 0.14f + 0.10f * t, 0.06f}; // Autumn Maple
+                case 3: return {0.16f + 0.08f * t, 0.44f + 0.10f * t, 0.12f + 0.05f * t}; // Coastal Palm
+                case 4: return {0.40f + 0.12f * t, 0.58f + 0.12f * t, 0.14f + 0.06f * t}; // Birch chartreuse
+                default: return {0.12f + 0.06f * t, 0.34f + 0.10f * t, 0.10f + 0.04f * t}; // Bush
+            }
+        };
+        const float animTime = static_cast<float>(currentDay_) * 86400.0f + timeOfDayHours_ * 3600.0f;
+        struct HeroCand { float distSq; size_t idx; };
+        std::vector<HeroCand> heroCands;
+        heroCands.reserve(32);
+        for (size_t ti = 0; ti < trees_.size(); ++ti) {
+            const ProceduralTreeInstance& tr = trees_[ti];
+            const float dx = tr.position.x - cameraPos.x;
+            const float dz = tr.position.z - cameraPos.z;
+            const float distSq = dx * dx + dz * dz;
+            if (tr.species == 5) {
+                if (distSq > 72.0f * 72.0f) continue;
+                const Vec3 bc = speciesColor(5, tr.seed);
+                const float r = tr.crownRadius;
+                outBoxes.push_back({{tr.position.x, tr.position.y + r * 0.45f, tr.position.z},
+                                    {r * 1.9f, r * 1.05f, r * 1.7f}, tr.yawRad, bc,
+                                    0.86f, 0.0f, 0.0f, 0.45f, MaterialType4K::FoliageBark4K, 0.0f});
+                outBoxes.push_back({{tr.position.x + std::cos(tr.yawRad) * r * 0.42f,
+                                     tr.position.y + r * 0.38f,
+                                     tr.position.z + std::sin(tr.yawRad) * r * 0.42f},
+                                    {r * 1.35f, r * 0.85f, r * 1.25f}, tr.yawRad + 0.9f, bc * 0.88f,
+                                    0.88f, 0.0f, 0.0f, 0.45f, MaterialType4K::FoliageBark4K, 0.0f});
+                continue;
+            }
+            if (distSq > 210.0f * 210.0f) continue;
+            if (distSq < 32.0f * 32.0f) {
+                heroCands.push_back({distSq, ti});
+                continue;
+            }
+            const float d = std::sqrt(distSq);
+            const Vec3 barkCol = (tr.species == 4) ? Vec3{0.76f, 0.74f, 0.70f} : Vec3{0.26f, 0.18f, 0.12f};
+            const Vec3 leafCol = speciesColor(tr.species, tr.seed);
+            const float td = tr.trunkRadius * 2.0f;
+            if (d >= 95.0f) {
+                // LOD 2: compact 1-trunk + 1-crown distant silhouette
+                outBoxes.push_back({{tr.position.x, tr.position.y + tr.trunkHeight * 0.5f, tr.position.z},
+                                    {td, tr.trunkHeight, td}, tr.yawRad, barkCol,
+                                    0.92f, 0.0f, 0.0f, 0.0f, MaterialType4K::FoliageBark4K, 0.0f});
+                outBoxes.push_back({{tr.position.x, tr.position.y + tr.trunkHeight + tr.crownRadius * 0.45f, tr.position.z},
+                                    {tr.crownRadius * 1.9f, tr.crownRadius * 1.55f, tr.crownRadius * 1.9f}, tr.yawRad, leafCol,
+                                    0.84f, 0.0f, 0.0f, 0.15f, MaterialType4K::FoliageBark4K, 0.0f});
+            } else {
+                // LOD 1: bark trunk + 3 layered sculpted 3D canopy clusters
+                outBoxes.push_back({{tr.position.x, tr.position.y + tr.trunkHeight * 0.5f, tr.position.z},
+                                    {td, tr.trunkHeight, td}, tr.yawRad, barkCol,
+                                    0.90f, 0.0f, 0.0f, 0.0f, MaterialType4K::FoliageBark4K, 0.0f});
+                for (int c = 0; c < 3; ++c) {
+                    const float cf = static_cast<float>(c);
+                    const float sc = (tr.species == 0) ? (1.95f - cf * 0.42f) : (1.85f - cf * 0.28f);
+                    const float hy = tr.trunkHeight + tr.crownRadius * (0.18f + cf * 0.44f);
+                    outBoxes.push_back({{tr.position.x, tr.position.y + hy, tr.position.z},
+                                        {tr.crownRadius * sc, tr.crownRadius * 0.78f, tr.crownRadius * sc},
+                                        tr.yawRad + cf * 1.05f, leafCol * (0.90f + cf * 0.08f),
+                                        0.82f, 0.0f, 0.0f, 0.35f, MaterialType4K::FoliageBark4K, 0.0f});
+                }
+            }
         }
-    }
+        std::sort(heroCands.begin(), heroCands.end(), [](const HeroCand& a, const HeroCand& b) {
+            return a.distSq < b.distSq;
+        });
+        for (size_t hi = 0; hi < heroCands.size(); ++hi) {
+            const ProceduralTreeInstance& tr = trees_[heroCands[hi].idx];
+            const Vec3 barkCol = (tr.species == 4) ? Vec3{0.78f, 0.76f, 0.72f} : Vec3{0.26f, 0.18f, 0.12f};
+            const float td = tr.trunkRadius * 2.0f;
+            outBoxes.push_back({{tr.position.x, tr.position.y + tr.trunkHeight * 0.5f, tr.position.z},
+                                {td, tr.trunkHeight, td}, tr.yawRad, barkCol,
+                                0.90f, 0.0f, 0.0f, 0.0f, MaterialType4K::FoliageBark4K, 0.0f});
+            if (hi >= 14) {
+                const Vec3 leafCol = speciesColor(tr.species, tr.seed);
+                for (int c = 0; c < 3; ++c) {
+                    const float cf = static_cast<float>(c);
+                    const float sc = 1.85f - cf * 0.28f;
+                    outBoxes.push_back({{tr.position.x, tr.position.y + tr.trunkHeight + tr.crownRadius * (0.18f + cf * 0.44f), tr.position.z},
+                                        {tr.crownRadius * sc, tr.crownRadius * 0.78f, tr.crownRadius * sc},
+                                        tr.yawRad + cf * 1.05f, leafCol * (0.90f + cf * 0.08f),
+                                        0.82f, 0.0f, 0.0f, 0.35f, MaterialType4K::FoliageBark4K, 0.0f});
+                }
+                continue;
+            }
+            // LOD 0: 3 angled 3D branches + 24 individual 3D leaves + 2 animated falling leaves
+            for (int b = 0; b < 3; ++b) {
+                const float bang = tr.yawRad + static_cast<float>(b) * 2.0944f;
+                const float brLen = tr.crownRadius * 0.72f;
+                outBoxes.push_back({{tr.position.x + std::cos(bang) * brLen * 0.45f,
+                                     tr.position.y + tr.trunkHeight * 0.78f + static_cast<float>(b) * 0.28f,
+                                     tr.position.z + std::sin(bang) * brLen * 0.45f},
+                                    {brLen, tr.trunkRadius * 0.55f, tr.trunkRadius * 0.55f},
+                                    bang, barkCol * 0.92f, 0.88f, 0.0f, 0.0f, 0.12f,
+                                    MaterialType4K::FoliageBark4K, 0.0f});
+            }
+            for (int l = 0; l < 24; ++l) {
+                const uint32_t ls = tr.seed + static_cast<uint32_t>(l) * 31u + 7u;
+                const float u = hash01(ls);
+                const float v = hash01(ls + 11u);
+                const float w = hash01(ls + 23u);
+                const float ang = u * 6.2831853f;
+                const float rad = tr.crownRadius * (0.28f + 0.72f * v);
+                const float elev = tr.crownRadius * ((tr.species == 0) ? (w * 1.45f) : (w * 0.95f - 0.15f));
+                const float lyaw = ang + (w - 0.5f) * 1.8f;
+                const float lscale = 0.58f + 0.72f * hash01(ls + 47u);
+                const Vec3 lcol = speciesColor(tr.species, ls);
+                outBoxes.push_back({{tr.position.x + std::cos(ang) * rad,
+                                     tr.position.y + tr.trunkHeight + elev,
+                                     tr.position.z + std::sin(ang) * rad},
+                                    {lscale * 1.35f, lscale * 0.42f, lscale * 1.05f},
+                                    lyaw, lcol, 0.78f, 0.0f, 0.0f, 0.72f,
+                                    MaterialType4K::FoliageBark4K, 0.0f});
+            }
+            for (int fl = 0; fl < 2; ++fl) {
+                const uint32_t fs = tr.seed + static_cast<uint32_t>(fl) * 131u + 997u;
+                const float leafPhase = hash01(fs);
+                const float fallPhase = std::fmod(animTime * 0.22f + leafPhase, 1.0f);
+                const float startY = tr.position.y + tr.trunkHeight + tr.crownRadius * 0.4f;
+                const float fy = startY - fallPhase * (tr.trunkHeight + tr.crownRadius * 0.4f);
+                const float spiralAng = fallPhase * 6.2831853f * 2.0f + leafPhase * 6.2831853f;
+                const float driftR = tr.crownRadius * (0.35f + 0.45f * fallPhase);
+                const Vec3 fcol = speciesColor(tr.species, fs);
+                outBoxes.push_back({{tr.position.x + std::cos(spiralAng) * driftR,
+                                     fy,
+                                     tr.position.z + std::sin(spiralAng) * driftR},
+                                    {0.28f, 0.05f, 0.20f}, spiralAng, fcol,
+                                    0.72f, 0.0f, 0.0f, 0.85f,
+                                    MaterialType4K::FoliageBark4K, 0.0f});
+            }
+        }
+    }     }
 }
 
 void DriveVerseGame::computeCameraMatrices(
