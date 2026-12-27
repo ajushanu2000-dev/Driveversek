@@ -1428,6 +1428,25 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
                                    GltfModelResource& model) {
     AAsset* asset = AAssetManager_open(assetManager_, assetFile.c_str(), AASSET_MODE_BUFFER);
     if (!asset) {
+        const char* fallbackFile = nullptr;
+        if (assetFile == "bmw_x7_2019.glb") fallbackFile = "range_rover_sport.glb";
+        else if (assetFile == "lb_ferrari_f40.glb") fallbackFile = "lamborghini_aventador.glb";
+        else if (assetFile == "audi_s5_cabriolet_2020.glb") fallbackFile = "nissan_r34_ff.glb";
+        else if (assetFile == "dodge_challenger_lb.glb") fallbackFile = "nissan_r34_ff.glb";
+        else if (assetFile == "suzuki_ertiga_2022.glb") fallbackFile = "toyota_innova_zenix_2023.glb";
+        else if (assetFile == "autorikshaw_indian_tuktuk.glb") fallbackFile = "nissan_march_12sr.glb";
+        else if (assetFile == "kawasaki_ninja_3d.glb") fallbackFile = "nissan_march_12sr.glb";
+        else if (assetFile == "lexus_lfa_2012_patrol.glb") fallbackFile = "nissan_gtr_patrol_2013.glb";
+        else if (assetFile == "ford_shelby_gt500_patrol.glb") fallbackFile = "nissan_gtr_patrol_2013.glb";
+        else if (assetFile == "ambulance_shvan92.glb") fallbackFile = "toyota_alphard_2025.glb";
+        if (fallbackFile) {
+            asset = AAssetManager_open(assetManager_, fallbackFile, AASSET_MODE_BUFFER);
+            if (asset) {
+                DV_LOGE("GLB %s missing; using real-3D fallback: %s", assetFile.c_str(), fallbackFile);
+            }
+        }
+    }
+    if (!asset) {
         DV_LOGE("GLB asset disappeared while loading: %s", assetFile.c_str());
         return false;
     }
@@ -1718,6 +1737,26 @@ bool VulkanRenderer::loadGltfModel(const std::string& assetFile, const Vec3& dim
             primitive.roughness = static_cast<float>(pbr.roughnessFactor);
             primitive.emissive = static_cast<float>(std::max({
                 material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]}));
+            {
+                std::string matName = material.name;
+                std::transform(matName.begin(), matName.end(), matName.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                const bool nameIsGlass =
+                    matName.find("glass") != std::string::npos ||
+                    matName.find("window") != std::string::npos ||
+                    matName.find("windshield") != std::string::npos ||
+                    matName.find("windscreen") != std::string::npos ||
+                    matName.find("vitre") != std::string::npos ||
+                    matName.find("glazing") != std::string::npos ||
+                    matName.find("mirror") != std::string::npos;
+                const float maxBaseColor = std::max({
+                    primitive.baseColor[0], primitive.baseColor[1], primitive.baseColor[2]});
+                if (nameIsGlass ||
+                    material.alphaMode == "BLEND" ||
+                    (primitive.metallic < 0.25f && primitive.roughness < 0.22f && maxBaseColor < 0.28f)) {
+                    primitive.isGlass = true;
+                }
+            }
             const int textureIndex = pbr.baseColorTexture.index;
             if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < gltf.textures.size()) {
                 imageIndex = gltf.textures[static_cast<size_t>(textureIndex)].source;
@@ -1857,7 +1896,7 @@ void VulkanRenderer::prepareFrameAssets(const DriveVerseGame& game) {
             model->second.lastUsedFrame = frameNumber_;
             continue;
         }
-        if (loadedThisFrame >= 1) continue;
+        if (loadedThisFrame >= 4) continue;
         GltfModelResource loaded;
         if (loadGltfModel(spec.assetFile, spec.dimensions, loaded)) {
             loaded.lastUsedFrame = frameNumber_;
@@ -2129,15 +2168,12 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         const bool useTraffic = vehicle.isTrafficAI && !vehicle.isPlayerControlled && vehicle.hasTrafficIdentity;
         const Vec3 vDims = useTraffic ? vehicle.trafficDimensions : spec.dimensions;
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, vDims.y * 0.5f, 0.0f};
-        if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 8 || length(modelCenter - camPos) > 65.0f)) continue;
+        if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 20 || length(modelCenter - camPos) > 180.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
                              length(vDims) * 0.5f)) continue;
         if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
-        const Vec3 modelScale{
-            vDims.x / std::max(0.001f, model->second.targetDimensions.x),
-            vDims.y / std::max(0.001f, model->second.targetDimensions.y),
-            vDims.z / std::max(0.001f, model->second.targetDimensions.z)
-        };
+        const float uniScale = vDims.z / std::max(0.1f, model->second.targetDimensions.z);
+        const Vec3 modelScale{uniScale, uniScale, uniScale};
         const Mat4 modelTransform = Mat4::translateRotateScale(modelCenter, vehicle.yawRad,
                                                                 modelScale);
         for (const GltfPrimitiveResource& primitive : model->second.primitives) {
@@ -2172,25 +2208,32 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             float cb = primitive.baseColor[2];
             float cRoughness = primitive.roughness;
             float cMetallic = primitive.metallic;
-            if (!primitive.isWheel) {
-                if (useTraffic) {
-                    const float maxC = std::max({cr, cg, cb});
-                    const float minC = std::min({cr, cg, cb});
-                    if (primitive.textureSet == fallbackTextureSet_ ||
-                        (maxC > 0.15f && (maxC - minC) < 0.25f && primitive.metallic < 0.85f)) {
-                        cr = vehicle.trafficPaintColor.x;
-                        cg = vehicle.trafficPaintColor.y;
-                        cb = vehicle.trafficPaintColor.z;
+            MaterialType4K matType = MaterialType4K::CarClearcoat4K;
+            if (primitive.isGlass) {
+                cr = 0.08f;
+                cg = 0.11f;
+                cb = 0.15f;
+                cRoughness = 0.05f;
+                cMetallic = 0.15f;
+                matType = MaterialType4K::GlassSkyscraper4K;
+            } else if (primitive.isWheel) {
+                matType = MaterialType4K::RubberTire4K;
+            } else {
+                matType = MaterialType4K::CarClearcoat4K;
+                const float maxC = std::max({cr, cg, cb});
+                const float minC = std::min({cr, cg, cb});
+                const bool paintable = (primitive.metallic < 0.80f) &&
+                                       (maxC > 0.18f) &&
+                                       (primitive.emissive < 0.1f) &&
+                                       (primitive.textureSet == fallbackTextureSet_ || (maxC - minC) < 0.22f);
+                if (paintable) {
+                    const Vec3& bodyColor = useTraffic ? vehicle.trafficPaintColor : spec.color;
+                    cr = bodyColor.x;
+                    cg = bodyColor.y;
+                    cb = bodyColor.z;
+                    if (useTraffic) {
                         cRoughness = vehicle.trafficPaintRoughness;
                         cMetallic = vehicle.trafficPaintMetallic;
-                    }
-                } else if (primitive.textureSet == fallbackTextureSet_) {
-                    const float maxC = std::max({cr, cg, cb});
-                    const float minC = std::min({cr, cg, cb});
-                    if (maxC > 0.55f && (maxC - minC) < 0.14f && primitive.metallic < 0.85f) {
-                        cr *= spec.color.x;
-                        cg *= spec.color.y;
-                        cb *= spec.color.z;
                     }
                 }
             }
@@ -2205,7 +2248,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
             pc.camXZSunMat[2] = std::max(1.70f, dayFactor * 2.4f);
-            pc.camXZSunMat[3] = static_cast<float>(primitive.isWheel ? MaterialType4K::RubberTire4K : MaterialType4K::CarClearcoat4K);
+            pc.camXZSunMat[3] = static_cast<float>(matType) + (primitive.isGlass ? 0.95f * 0.5f : 0.0f);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(PushConstants3D), &pc);
