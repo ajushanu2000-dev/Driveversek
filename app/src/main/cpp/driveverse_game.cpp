@@ -45,7 +45,7 @@ float worldGroundHeight(const Vec3& position) {
             return -0.05f + t * 6.05f;
         }
     }
-    float villageH = -0.05f; const float vdx = position.x - 102.0f; const float vdz = position.z + 404.0f; const float vdist = std::sqrt(vdx * vdx + vdz * vdz); if (vdist <= 82.0f) return 4.6f; if (vdist < 152.0f) { const float vt = (152.0f - vdist) / 70.0f; const float vs = vt * vt * (3.0f - 2.0f * vt); villageH = -0.05f + vs * 4.65f; } float mountainH = 0.0f; if (position.z < -320.0f && position.z > -1400.0f) { const float zIn = std::min(1.0f, (-320.0f - position.z) / 140.0f); const float zOut = std::min(1.0f, (position.z + 1400.0f) / 180.0f); const float zMask = (zIn * zIn * (3.0f - 2.0f * zIn)) * (zOut * zOut * (3.0f - 2.0f * zOut)); const float hwyT = std::max(0.0f, std::min(1.0f, (std::fabs(position.x) - 110.0f) / 70.0f)); const float hwyMask = hwyT * hwyT * (3.0f - 2.0f * hwyT); const float vilT = std::max(0.0f, std::min(1.0f, (vdist - 92.0f) / 60.0f)); const float vilMask = vilT * vilT * (3.0f - 2.0f * vilT); const float r1 = 0.5f + 0.5f * std::sin(position.x * 0.0085f + 0.4f) * std::cos(position.z * 0.0072f - 0.3f); const float r2 = 0.5f + 0.5f * std::sin(position.x * 0.017f - position.z * 0.013f + 1.1f); const float r3 = 0.5f + 0.5f * std::cos(position.x * 0.031f + position.z * 0.027f); mountainH = (r1 * 0.58f + r2 * 0.28f + r3 * 0.14f) * 38.0f * zMask * hwyMask * vilMask; } return std::max(villageH, -0.05f + mountainH); // return -0.05f;
+    float villageH = -0.05f; const float vdx = position.x - 102.0f; const float vdz = position.z + 404.0f; const float vdist = std::sqrt(vdx * vdx + vdz * vdz); if (vdist <= 82.0f) return 4.6f; if (vdist < 152.0f) { const float vt = (152.0f - vdist) / 70.0f; const float vs = vt * vt * (3.0f - 2.0f * vt); villageH = -0.05f + vs * 4.65f; } float mountainH = 0.0f; if (position.z < -320.0f && position.z > -1400.0f) { const float zIn = std::min(1.0f, (-320.0f - position.z) / 140.0f); const float zOut = std::min(1.0f, (position.z + 1400.0f) / 180.0f); const float zMask = (zIn * zIn * (3.0f - 2.0f * zIn)) * (zOut * zOut * (3.0f - 2.0f * zOut)); const float hwyT = std::max(0.0f, std::min(1.0f, (std::fabs(position.x) - 110.0f) / 70.0f)); const float hwyMask = hwyT * hwyT * (3.0f - 2.0f * hwyT); const float vilT = std::max(0.0f, std::min(1.0f, (vdist - 92.0f) / 60.0f)); const float vilMask = vilT * vilT * (3.0f - 2.0f * vilT); const float r1 = 0.5f + 0.5f * std::sin(position.x * 0.0085f + 0.4f) * std::cos(position.z * 0.0072f - 0.3f); const float r2 = 0.5f + 0.5f * std::sin(position.x * 0.017f - position.z * 0.013f + 1.1f); const float r3 = 0.5f + 0.5f * std::cos(position.x * 0.031f + position.z * 0.027f); mountainH = (r1 * 0.58f + r2 * 0.28f + r3 * 0.14f) * 38.0f * zMask * hwyMask * vilMask; } const float h = std::max(villageH, -0.05f + mountainH); if (std::fabs(position.x) <= 212.0f && std::fabs(position.z) <= 212.0f) { const float nearestX = std::round(clampf(position.x, -160.0f, 160.0f) / 80.0f) * 80.0f; const float nearestZ = std::round(clampf(position.z, -160.0f, 160.0f) / 80.0f) * 80.0f; const float dx = std::fabs(position.x - nearestX); const float dz = std::fabs(position.z - nearestZ); if (dx > 8.15f && dz > 8.15f && (dx <= 12.35f || dz <= 12.35f)) { const float dEdge = std::min(dx, dz); const float rampT = clampf((dEdge - 8.15f) / (8.55f - 8.15f), 0.0f, 1.0f); const float curbHeight = lerpf(0.04f, 0.32f, rampT); return std::max(h, curbHeight); } } return h;
 }
 namespace {
 bool isSolidWorldMesh(const StaticMesh& mesh) {
@@ -659,13 +659,13 @@ void DriveVerseGame::buildStaticCityWorld() {
     // 1. Wet 5x5 City Avenues with raised curbs, puddles, and dashed lane markings.
     for (int i = -2; i <= 2; ++i) {
         float coord = static_cast<float>(i) * 80.0f;
-        const Vec3 roadColor{0.055f, 0.095f, 0.145f};
+        const Vec3 roadColor{0.105f, 0.110f, 0.118f};
         push("Avenue_NS_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {coord, 0.0f, 0.0f}, {16.0f, 0.08f, 420.0f},
-             roadColor, 0.24f, 0.38f);
+             roadColor, 0.74f, 0.02f);
         push("Avenue_EW_" + std::to_string(i + 3), "Downtown", MeshKind::Road,
              {0.0f, 0.0f, coord}, {420.0f, 0.08f, 16.0f},
-             roadColor, 0.24f, 0.38f);
+             roadColor, 0.74f, 0.02f);
         for (int side : {-1, 1}) {
             const float edge = static_cast<float>(side) * 10.4f;
             push("Sidewalk_NS_" + std::to_string(i + 3) + "_" + std::to_string(side),
@@ -680,11 +680,11 @@ void DriveVerseGame::buildStaticCityWorld() {
             push("IcyRoad_Curb_NS_" + std::to_string(i + 3) + "_" +
                      std::to_string(side), "Downtown", MeshKind::Road,
                  {coord + curbEdge, 0.18f, 0.0f}, {0.55f, 0.36f, 420.0f},
-                 {0.38f, 0.66f, 0.75f}, 0.34f, 0.18f);
+                 {0.58f, 0.59f, 0.61f}, 0.84f, 0.02f);
             push("IcyRoad_Curb_EW_" + std::to_string(i + 3) + "_" +
                      std::to_string(side), "Downtown", MeshKind::Road,
                  {0.0f, 0.18f, coord + curbEdge}, {420.0f, 0.36f, 0.55f},
-                 {0.38f, 0.66f, 0.75f}, 0.34f, 0.18f);
+                 {0.58f, 0.59f, 0.61f}, 0.84f, 0.02f);
         }
         for (int seg = -3; seg <= 2; ++seg) {
             float posAlong = static_cast<float>(seg) * 65.0f + 32.0f;
@@ -1832,7 +1832,7 @@ void DriveVerseGame::update(float dt, const InputState& input) {
     if (input.triggerHandIKDoor) triggerNearestDoorHandIK();
     if (input.askForLift) askForLift();
     if (input.cycleCamera) {
-        int nextCam = (static_cast<int>(player_.cameraMode) + 1) % 3;
+        const bool inBus = (player_.activeVehicleIndex >= 0 && static_cast<size_t>(player_.activeVehicleIndex) < vehicles_.size() && catalog_[static_cast<size_t>(vehicles_[static_cast<size_t>(player_.activeVehicleIndex)].specIndex)].dimensions.z > 9.0f); int nextCam = (static_cast<int>(player_.cameraMode) + 1) % (inBus ? 4 : 3);
         player_.cameraMode = static_cast<CameraMode>(nextCam);
     }
 
@@ -1898,14 +1898,33 @@ void DriveVerseGame::update(float dt, const InputState& input) {
             player_.position.y = groundY;
         } else {
             player_.fallProgress = std::max(0.0f, player_.fallProgress - dt * 5.0f);
-            player_.yawRad += input.moveRight * 2.2f * dt;
-            Vec3 forward{std::sin(player_.yawRad), 0.0f, std::cos(player_.yawRad)};
-            const float targetSpeed = input.moveForward * 5.2f;
-            const Vec3 targetVel = forward * targetSpeed;
-            const float accelRate = clampf(dt * 8.5f, 0.0f, 1.0f);
-            player_.velocity.x += (targetVel.x - player_.velocity.x) * accelRate;
-            player_.velocity.z += (targetVel.z - player_.velocity.z) * accelRate;
-            player_.velocity.y -= 9.81f * dt;
+            const float camYaw = player_.yawRad + player_.cameraYawOffset;
+        const Vec3 camFwd{std::sin(camYaw), 0.0f, std::cos(camYaw)};
+        const Vec3 camRight{-std::cos(camYaw), 0.0f, std::sin(camYaw)};
+        Vec3 moveDir{
+            camFwd.x * input.moveForward + camRight.x * input.moveRight,
+            0.0f,
+            camFwd.z * input.moveForward + camRight.z * input.moveRight
+        };
+        const float moveMag = std::hypot(moveDir.x, moveDir.z);
+        Vec3 targetVel{0.0f, 0.0f, 0.0f};
+        if (moveMag > 0.05f) {
+            const float clampedMag = clampf(moveMag, 0.0f, 1.0f);
+            const float invMag = 1.0f / moveMag;
+            const Vec3 dir{moveDir.x * invMag, 0.0f, moveDir.z * invMag};
+            targetVel = dir * (clampedMag * 5.2f);
+            const float targetYaw = std::atan2(dir.x, dir.z);
+            float diff = targetYaw - player_.yawRad;
+            while (diff > kPi) diff -= 2.0f * kPi;
+            while (diff < -kPi) diff += 2.0f * kPi;
+            const float turnStep = diff * clampf(dt * 12.0f, 0.0f, 1.0f);
+            player_.yawRad += turnStep;
+            player_.cameraYawOffset -= turnStep;
+        }
+        const float accelRate = clampf(dt * 10.0f, 0.0f, 1.0f);
+        player_.velocity.x += (targetVel.x - player_.velocity.x) * accelRate;
+        player_.velocity.z += (targetVel.z - player_.velocity.z) * accelRate;
+        player_.velocity.y -= 9.81f * dt;
 
             Vec3 nextPos = player_.position + player_.velocity * dt;
             if (!overlapsBuilding(staticMeshes_, nextPos, 0.3f, 0.24f)) {
@@ -3684,7 +3703,7 @@ void DriveVerseGame::computeCameraMatrices(
         if (player_.activeVehicleIndex >= 0) { const VehicleInstance& vehicle = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)]; const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; yaw = vehicle.yawRad + player_.cameraYawOffset; outCamPos = vehicle.position + Vec3{std::sin(vehicle.yawRad) * (spec.dimensions.z * 0.14f), spec.dimensions.y * 0.78f, std::cos(vehicle.yawRad) * (spec.dimensions.z * 0.14f)}; } else { outCamPos = player_.position + Vec3{0.0f, 1.58f, 0.0f}; }
         const float cp = std::cos(player_.cameraPitchRad); Vec3 fwd{std::sin(yaw) * cp, -std::sin(player_.cameraPitchRad), std::cos(yaw) * cp}; Vec3 target = outCamPos + fwd;
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
-    } else if (drivingChase) {
+    } else if (player_.cameraMode == CameraMode::BusPassengerSeat && player_.activeVehicleIndex >= 0) { const VehicleInstance& vehicle = vehicles_[static_cast<size_t>(player_.activeVehicleIndex)]; const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float cy = std::cos(vehicle.yawRad); const float sy = std::sin(vehicle.yawRad); const Vec3 localOffset{-0.78f, spec.dimensions.y * 0.64f, 0.55f}; outCamPos = vehicle.position + Vec3{localOffset.x * cy + localOffset.z * sy, localOffset.y, -localOffset.x * sy + localOffset.z * cy}; yaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad); Vec3 fwd{std::sin(yaw) * cp, -std::sin(player_.cameraPitchRad), std::cos(yaw) * cp}; Vec3 target = outCamPos + fwd; outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f}); } else if (drivingChase) {
         const VehicleInstance& vehicle =
             vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
         const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(6.8f, spec.dimensions.z * 1.32f);
