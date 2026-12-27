@@ -432,6 +432,64 @@ void JoltPhysicsWorld::step(DriveVerseGame& game, float dt) {
             npc.position.x = static_cast<float>(pos.GetX());
             npc.position.z = static_cast<float>(pos.GetZ());
         }
+    // Cylindrical Tree Trunk Collision (Vehicles + Human on foot)
+    const auto& trees = game.trees();
+    const auto& catalog = game.vehicleCatalog();
+    for (size_t i = 0; i < vehicles.size(); ++i) {
+        VehicleInstance& v = vehicles[i];
+        const float vRadius = (v.specIndex >= 0 && static_cast<size_t>(v.specIndex) < catalog.size())
+            ? std::max(catalog[static_cast<size_t>(v.specIndex)].dimensions.x,
+                       catalog[static_cast<size_t>(v.specIndex)].dimensions.z) * 0.42f
+            : 1.45f;
+        for (const auto& tree : trees) {
+            if (tree.species == 5 || tree.trunkRadius <= 0.0f) continue;
+            const float dx = v.position.x - tree.position.x;
+            const float dz = v.position.z - tree.position.z;
+            if (std::fabs(dx) >= 8.0f || std::fabs(dz) >= 8.0f) continue;
+            const float minDist = tree.trunkRadius + vRadius;
+            const float distSq = dx * dx + dz * dz;
+            if (distSq >= minDist * minDist) continue;
+            const float dist = std::sqrt(distSq);
+            const float nx = (dist > 1e-4f) ? (dx / dist) : 1.0f;
+            const float nz = (dist > 1e-4f) ? (dz / dist) : 0.0f;
+            const float push = minDist - dist;
+            v.position.x += nx * push;
+            v.position.z += nz * push;
+            const float vDotN = v.velocity.x * nx + v.velocity.z * nz;
+            if (vDotN < 0.0f) {
+                const float impactImpulse = -vDotN;
+                v.velocity.x -= 1.32f * vDotN * nx;
+                v.velocity.z -= 1.32f * vDotN * nz;
+                if (impactImpulse > 4.5f) {
+                    const float cy = std::cos(-v.yawRad);
+                    const float sy = std::sin(-v.yawRad);
+                    const Vec3 localImpactDir{
+                        -nx * cy + nz * sy,
+                        0.0f,
+                        -nx * sy - nz * cy
+                    };
+                    game.applyVehicleCrashDamage(i, localImpactDir, impactImpulse);
+                }
+            }
+        }
+    }
+    if (activeIdx < 0) {
+        PlayerState& pm = game.playerMutable();
+        for (const auto& tree : trees) {
+            if (tree.species == 5 || tree.trunkRadius <= 0.0f) continue;
+            const float dx = pm.position.x - tree.position.x;
+            const float dz = pm.position.z - tree.position.z;
+            if (std::fabs(dx) >= 6.0f || std::fabs(dz) >= 6.0f) continue;
+            const float minDist = tree.trunkRadius + 0.38f;
+            const float distSq = dx * dx + dz * dz;
+            if (distSq >= minDist * minDist) continue;
+            const float dist = std::sqrt(distSq);
+            const float nx = (dist > 1e-4f) ? (dx / dist) : 1.0f;
+            const float nz = (dist > 1e-4f) ? (dz / dist) : 0.0f;
+            pm.position.x = tree.position.x + nx * minDist;
+            pm.position.z = tree.position.z + nz * minDist;
+        }
+    }
     } for (auto& d : game.debrisMutable()) { if (d.joltSpawned && d.joltPoolSlot >= 0 && static_cast<size_t>(d.joltPoolSlot) < impl_->debrisBodies.size()) { const JPH::BodyID id = impl_->debrisBodies[static_cast<size_t>(d.joltPoolSlot)]; if (id.IsInvalid()) continue; if (d.sleeping || d.age >= d.lifetime - 0.1f) { bi.DeactivateBody(id); continue; } const JPH::RVec3 pos = bi.GetCenterOfMassPosition(id); const JPH::Vec3 vel = bi.GetLinearVelocity(id); d.position.x = static_cast<float>(pos.GetX()); d.position.y = static_cast<float>(pos.GetY()); d.position.z = static_cast<float>(pos.GetZ()); d.velocity.x = vel.GetX(); d.velocity.y = vel.GetY(); d.velocity.z = vel.GetZ(); if (std::hypot(vel.GetX(), vel.GetY(), vel.GetZ()) < game.destructionConfig().sleepSpeedThreshold && d.position.y < d.scale.y + 0.5f) { d.sleepTimer += clampedDt; if (d.sleepTimer >= 0.6f) { d.sleeping = true; bi.DeactivateBody(id); } } } }
 }
 
