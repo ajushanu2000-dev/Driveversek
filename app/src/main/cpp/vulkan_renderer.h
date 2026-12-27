@@ -128,7 +128,7 @@ private:
     VkDescriptorSetLayout textureSetLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool textureDescriptorPool_ = VK_NULL_HANDLE;
     VkSampler textureSampler_ = VK_NULL_HANDLE;
-    VkDescriptorSet fallbackTextureSet_ = VK_NULL_HANDLE;
+    VkDescriptorSet fallbackTextureSet_ = VK_NULL_HANDLE; VkImage worldDetailImage_ = VK_NULL_HANDLE; VkDeviceMemory worldDetailMemory_ = VK_NULL_HANDLE; VkImageView worldDetailView_ = VK_NULL_HANDLE; VkDescriptorSet worldDetailTextureSet_ = VK_NULL_HANDLE;
     GltfTextureResource fallbackTexture_;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
