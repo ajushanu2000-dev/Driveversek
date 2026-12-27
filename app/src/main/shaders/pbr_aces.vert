@@ -109,23 +109,34 @@ void main() {
             localPos.z += breath * smoothstep(0.0, 0.42, localPos.y);
         }
     } else if (matType == 2 && extra > 0.01) {
-        // Real-time Car Crash Deformation (bent/crumpled bumper, hood & fenders)
+        // Real-time Car Crash Deformation (bent/crumpled bumper, hood, fenders & doors)
         fragDamage = clamp(extra, 0.0, 1.0);
-        float frontMask = smoothstep(0.55, 2.1, abs(localPos.z));
-        float upperMask = smoothstep(0.15, 1.15, localPos.y);
-        float ripple = sin(localPos.x * 7.5 + localPos.y * 5.2 + localPos.z * 3.1);
-        float dent = fragDamage * frontMask * upperMask;
-        localPos.z *= (1.0 - dent * 0.14);
-        localPos.y -= dent * abs(ripple) * 0.10;
-        localPos.x += dent * ripple * 0.06;
-    } else if (matType != 8 && extra > 0.001 && localPos.y > 0.0) {
-       // Multi-frequency organic wind displacement for 3D mountain grass & forest foliage
-float tip = clamp(localPos.y * 1.4, 0.0, 1.0);
-float tip2 = tip * tip;
-float phase = elapsedTime * 2.5 + pc.worldPosYaw.x * 0.17 + pc.worldPosYaw.z * 0.13;
-float gust = sin(phase) * 0.65 + cos(phase * 0.47 + pc.worldPosYaw.x * 0.05) * 0.35;
-localPos.x += gust * extra * 0.24 * tip2;
-localPos.z += (cos(phase * 0.85) * 0.7 + sin(phase * 0.38) * 0.3) * extra * 0.16 * tip2;
+        float frontRearMask = smoothstep(0.35, 1.85, abs(localPos.z));
+        float sideMask = smoothstep(0.45, 0.92, abs(localPos.x));
+        float impactZone = clamp(frontRearMask + sideMask * 0.65, 0.0, 1.0);
+        float upperMask = smoothstep(0.08, 1.05, localPos.y);
+        float ripple1 = sin(localPos.x * 8.3 + localPos.y * 5.7 + localPos.z * 3.9);
+        float ripple2 = cos(localPos.x * 13.1 - localPos.z * 6.4 + localPos.y * 4.2);
+        float dent = fragDamage * impactZone * upperMask;
+        localPos.z *= (1.0 - dent * 0.24);
+        localPos.y -= dent * (0.04 + abs(ripple1) * 0.14);
+        localPos.x += dent * (ripple1 * 0.08 + ripple2 * 0.04);
+        // Warp normals so reflections visibly bend across crumpled metal panels
+        localNormal = normalize(localNormal + vec3(ripple1 * 0.45, ripple2 * 0.35, -ripple1 * 0.30) * dent);
+    } else if (matType == 1 && extra > 0.01) {
+        // Damaged Car Glass (windshield & windows: pass damage to fragment shader for spiderweb cracks, never wind-sway)
+        fragDamage = clamp(extra, 0.0, 1.0);
+        float glassDent = fragDamage * smoothstep(0.25, 1.5, abs(localPos.z)) * 0.04;
+        localPos.z *= (1.0 - glassDent);
+        localPos.y -= glassDent * 0.5;
+    } else if (matType != 8 && matType != 1 && matType != 2 && extra > 0.001 && localPos.y > 0.0) {
+        // Multi-frequency organic wind displacement for 3D mountain grass & forest foliage
+        float tip = clamp(localPos.y * 1.4, 0.0, 1.0);
+        float tip2 = tip * tip;
+        float phase = elapsedTime * 2.5 + pc.worldPosYaw.x * 0.17 + pc.worldPosYaw.z * 0.13;
+        float gust = sin(phase) * 0.65 + cos(phase * 0.47 + pc.worldPosYaw.x * 0.05) * 0.35;
+        localPos.x += gust * extra * 0.24 * tip2;
+        localPos.z += (cos(phase * 0.85) * 0.7 + sin(phase * 0.38) * 0.3) * extra * 0.16 * tip2;
     }
 
     float cy = cos(pc.worldPosYaw.w);
