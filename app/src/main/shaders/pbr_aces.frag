@@ -311,14 +311,51 @@ albedo += vec3(0.08, 0.12, 0.16) * rRing * (0.4 + 0.6 * ice);
             albedo *= mix(1.0, 0.85, scuff);
         }
     } else if (matType == 3) {
-        albedo *= mix(0.88, 1.06, step(0.5, fract(fragWorldPos.x * 0.45)));
-        roughness = max(roughness, 0.82);
+        // Mountain Grass & Natural Meadows
+        float moisture = skyFbm(fragWorldPos.xz * 0.08);
+        float micro = skyNoise(fragWorldPos.xz * 1.6);
+        vec3 lushGrass = albedo * vec3(0.78, 1.12, 0.72);
+        vec3 goldenGrass = albedo * vec3(1.16, 1.06, 0.68);
+        albedo = mix(lushGrass, goldenGrass, moisture * 0.65) * mix(0.86, 1.14, micro);
+        float translucency = pow(max(dot(-V, sunDir), 0.0001), 4.0) * 0.16;
+        albedo += vec3(0.92, 1.00, 0.56) * translucency;
+        roughness = clamp(mix(0.68, 0.90, micro), 0.60, 0.95);
+        metallic = 0.02;
     } else if (matType == 4) {
-        albedo *= mix(0.93, 1.05, hash31(floor(fragWorldPos * 5.0)));
-        roughness = clamp(max(roughness, 0.72), 0.72, 0.95);
+        // Weathered Concrete, Plaster & Building Walls
+        float wNoise = skyFbm(fragWorldPos.xz * 0.18 + vec2(0.0, fragWorldPos.y * 0.22));
+        float groundEdge = smoothstep(2.2, 0.0, fragWorldPos.y);
+        albedo *= mix(0.86, 1.08, wNoise);
+        albedo = mix(albedo, albedo * vec3(0.64, 0.68, 0.58), groundEdge * 0.48);
+        roughness = clamp(mix(0.64, 0.94, wNoise), 0.60, 0.96);
         metallic = min(metallic, 0.06);
     } else if (matType == 5) {
-        albedo *= mix(0.84, 1.10, hash31(floor(fragWorldPos * 2.0)));
+        // Triplanar Stratified Mountain Rock, Cliffs & Brick
+        vec3 triW = pow(max(abs(N), vec3(0.001)), vec3(4.0));
+        triW /= max(triW.x + triW.y + triW.z, 0.001);
+        float nXY = skyFbm(fragWorldPos.xy * 0.24);
+        float nXZ = skyFbm(fragWorldPos.xz * 0.24);
+        float nYZ = skyFbm(fragWorldPos.yz * 0.24);
+        float base = nYZ * triW.x + nXZ * triW.y + nXY * triW.z;
+        float strata = 0.5 + 0.5 * sin(fragWorldPos.y * 0.65 + base * 5.0);
+        float crack = smoothstep(0.28, 0.42, base);
+        float moss = smoothstep(0.55, 0.85, N.y) * smoothstep(0.35, 0.72, nXZ);
+        albedo *= mix(0.76, 1.14, strata) * mix(0.72, 1.0, crack);
+        albedo = mix(albedo, vec3(0.18, 0.30, 0.14), moss * 0.58);
+        roughness = clamp(mix(0.68, 0.94, base), 0.62, 0.96);
+        metallic = 0.04;
+    } else if (matType == 6) {
+        // Brushed Metal & Architectural Chrome
+        float grain = skyNoise(vec2(fragWorldPos.x * 12.0, fragWorldPos.y * 2.5));
+        albedo *= mix(0.92, 1.08, grain);
+        roughness = clamp(mix(0.14, 0.34, grain), 0.10, 0.40);
+        metallic = clamp(max(metallic, 0.78), 0.75, 0.94);
+    } else if (matType == 7) {
+        // Natural Wood Grain, Bark & Leaves
+        float grain = 0.5 + 0.5 * sin(fragWorldPos.y * 4.5 + skyFbm(fragWorldPos.xz * 0.9) * 6.0);
+        albedo *= mix(0.78, 1.12, grain);
+        roughness = clamp(mix(0.68, 0.90, grain), 0.62, 0.94);
+        metallic = 0.02;
     } else if (matType == 8) {
         vec3 baseRubber = max(albedo, vec3(0.04, 0.044, 0.050));
         albedo = baseRubber * mix(0.82, 1.12, sin(fragTexCoord.y * 50.0) * 0.5 + 0.5);
@@ -351,9 +388,18 @@ albedo = mix(albedo, vec3(0.88, 0.94, 0.98), foam * 0.75);
 roughness = mix(0.05, 0.38, foam);
 metallic = mix(0.62, 0.08, foam);
     } else if (matType == 11) {
-        albedo *= mix(0.88, 1.08, hash31(floor(fragWorldPos * 10.0)));
-        roughness = clamp(max(roughness, 0.80), 0.80, 1.0);
-        metallic = min(metallic, 0.02);
+        // Soil, Wet Mud, Tyre Tracks & Sand Dunes
+        float gran = skyFbm(fragWorldPos.xz * 0.45);
+        float ripple = 0.5 + 0.5 * sin(fragWorldPos.x * 2.2 + fragWorldPos.z * 1.4 + gran * 4.0);
+        if (sourceRoughness < 0.45) {
+            albedo *= mix(0.46, 0.68, gran);
+            roughness = 0.24;
+            metallic = min(metallic, 0.04);
+        } else {
+            albedo *= mix(0.84, 1.12, gran * 0.72 + ripple * 0.28);
+            roughness = clamp(mix(0.78, 0.96, gran), 0.78, 0.96);
+            metallic = min(metallic, 0.02);
+        }
     }
 
     // Fast Mobile PBR (Blinn-GGX + Schlick Fresnel — 60 FPS on Mali-G57 MC2)
