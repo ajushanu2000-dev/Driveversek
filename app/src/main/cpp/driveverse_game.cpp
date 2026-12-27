@@ -3884,7 +3884,8 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
         }
     }     }
 }
-
+        }
+    
 void DriveVerseGame::computeCameraMatrices(
     float aspect, Mat4& outView, Mat4& outProj, Vec3& outCamPos) const {
     const bool drivingChase = player_.activeVehicleIndex >= 0 &&
