@@ -1959,8 +1959,8 @@ void DriveVerseGame::updateChaseCamera(float dt) {
 
     const VehicleInstance& vehicle =
         vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
-    const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(5.2f, spec.dimensions.z * 1.32f);
-    const float height = std::max(2.15f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
+    const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(6.8f, spec.dimensions.z * 1.32f);
+    const float height = std::max(2.5f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
     const Vec3 desired{
         vehicle.position.x - std::sin(cyaw) * dist * cp,
         std::max(vehicle.position.y + height + std::sin(player_.cameraPitchRad) * dist * 0.45f, worldGroundHeight({vehicle.position.x - std::sin(cyaw) * dist * cp, 0.0f, vehicle.position.z - std::cos(cyaw) * dist * cp}) + 0.90f),
@@ -3687,8 +3687,8 @@ void DriveVerseGame::computeCameraMatrices(
     } else if (drivingChase) {
         const VehicleInstance& vehicle =
             vehicles_[static_cast<size_t>(player_.activeVehicleIndex)];
-        const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(5.2f, spec.dimensions.z * 1.32f);
-        const float height = std::max(2.15f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
+        const VehicleSpec& spec = catalog_[static_cast<size_t>(vehicle.specIndex)]; const float dist = std::max(6.8f, spec.dimensions.z * 1.32f);
+        const float height = std::max(2.5f, spec.dimensions.y * 1.42f); const float cyaw = vehicle.yawRad + player_.cameraYawOffset; const float cp = std::cos(player_.cameraPitchRad);
         const Vec3 desired{
             vehicle.position.x - std::sin(cyaw) * dist * cp,
             std::max(vehicle.position.y + height + std::sin(player_.cameraPitchRad) * dist * 0.45f, worldGroundHeight({vehicle.position.x - std::sin(cyaw) * dist * cp, 0.0f, vehicle.position.z - std::cos(cyaw) * dist * cp}) + 0.90f),
