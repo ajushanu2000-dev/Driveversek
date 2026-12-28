@@ -4,3 +4,7 @@
 lucia.glb -filter -diff -merge
 building_pack_*.glb -filter -diff -merge
 forest_waterfall_house*.glb -filter -diff -merge
+*road*.glb -filter -diff -merge
+*road*.zip -filter -diff -merge
+*street*.glb -filter -diff -merge
+*street*.zip -filter -diff -merge
