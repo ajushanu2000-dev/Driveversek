@@ -636,6 +636,12 @@ void DriveVerseGame::buildStaticCityWorld() {
         m.windStrength = wind;
         m.assetFile = assetFile;
         m.assetModelInstance = assetModelInstance;
+        const bool isRoadSurface = (kind == MeshKind::Road && name.find("Sidewalk_") != 0 && name.find("IcyRoad_Curb_") != 0 && name.find("YellowLine_") != 0 && name.find("RoadPuddle_") != 0 && name.find("Ramp_") == std::string::npos);
+        if (isRoadSurface && assetFile.empty()) {
+            m.assetFile = "road_hd.glb";
+            m.assetModelInstance = true;
+        }
+        
         if (kind == MeshKind::Cathedral || kind == MeshKind::CupmarkedStone) {
             m.destructionMaterial = DestructionMaterial::Stone;
         } else if (kind == MeshKind::ForestTree || name == "Main_Town_Diner" || name == "City_Market_Shops") {
