@@ -216,14 +216,14 @@ void main() {
     vec3 H = safeNormalize(sunDir + V, N);
 
     // Apply Mobile 4K FSR/CAS Super-Resolution sharpening across all surface materials
-    float fragCamDist = length(fragWorldPos.xz - pc.camXZSunMat.xy); vec3 texRgb = (matType != 10 && matType != 12 && fragCamDist < 34.0)
+    float packedSun = pc.camXZSunMat.z; float motionBlur = clamp(floor(packedSun * 0.1) * 0.01, 0.0, 1.0); float rawSun = mod(packedSun, 10.0); float sunIntensity = clamp(rawSun, 0.14, 2.25); float fragCamDist = length(fragWorldPos.xz - pc.camXZSunMat.xy); vec3 texRgb = (matType != 10 && matType != 12 && fragCamDist < 34.0)
         ? sampleSuperRes4K(fragTexCoord, matType == 9 ? 0.65 : (matType == 2 ? 0.58 : (matType == 0 ? 0.52 : 0.48)))
         : texture(baseColorSampler, fragTexCoord, (fragCamDist >= 34.0) ? -0.35 : -0.15).rgb;
-    vec3 albedo = pc.albedoRoughness.rgb * texRgb;
+    if (motionBlur > 0.02 && matType != 10 && matType != 12) { vec2 uvStep = (dFdx(fragTexCoord) * 1.65 + dFdy(fragTexCoord) * 2.45) * motionBlur * 2.8; float stepLen = length(uvStep); if (stepLen > 0.06) { uvStep *= (0.06 / stepLen); } texRgb = texture(baseColorSampler, fragTexCoord - uvStep * 2.0).rgb * 0.12 + texture(baseColorSampler, fragTexCoord - uvStep).rgb * 0.22 + texRgb * 0.32 + texture(baseColorSampler, fragTexCoord + uvStep).rgb * 0.22 + texture(baseColorSampler, fragTexCoord + uvStep * 2.0).rgb * 0.12; } vec3 albedo = pc.albedoRoughness.rgb * texRgb;
     float roughness = clamp(pc.albedoRoughness.a, 0.06, 1.0);
     float metallic = clamp(pc.metallicEmissiveWindTime.x, 0.0, 0.90);
     float emissive = max(pc.metallicEmissiveWindTime.y, 0.0);
-    float rawSun = pc.camXZSunMat.z; float sunIntensity = clamp(rawSun, 0.14, 2.25); float dayFactor = clamp((sunIntensity - 0.16) / 1.55, 0.0, 1.0); float sunsetFactor = smoothstep(0.05, 0.42, dayFactor) * (1.0 - smoothstep(0.42, 0.88, dayFactor)); float nightFactor = 1.0 - smoothstep(0.02, 0.28, dayFactor); float arcPhase = (dayFactor * 0.82 + 0.08 + sin(tTime * 0.008) * 0.03) * 3.14159265; float elevY = mix(0.18, 0.84, dayFactor); vec3 sunArcDir = safeNormalize(vec3(cos(arcPhase), elevY, 0.28), vec3(0.54, 0.72, -0.44)); vec3 moonArcDir = safeNormalize(vec3(-cos(arcPhase), 0.56, -0.28), vec3(-0.45, 0.56, 0.28)); vec3 L = safeNormalize(mix(sunArcDir, moonArcDir, nightFactor), sunDir); sunDir = L; H = safeNormalize(L + V, N);
+      float dayFactor = clamp((sunIntensity - 0.16) / 1.55, 0.0, 1.0); float sunsetFactor = smoothstep(0.05, 0.42, dayFactor) * (1.0 - smoothstep(0.42, 0.88, dayFactor)); float nightFactor = 1.0 - smoothstep(0.02, 0.28, dayFactor); float arcPhase = (dayFactor * 0.82 + 0.08 + sin(tTime * 0.008) * 0.03) * 3.14159265; float elevY = mix(0.18, 0.84, dayFactor); vec3 sunArcDir = safeNormalize(vec3(cos(arcPhase), elevY, 0.28), vec3(0.54, 0.72, -0.44)); vec3 moonArcDir = safeNormalize(vec3(-cos(arcPhase), 0.56, -0.28), vec3(-0.45, 0.56, 0.28)); vec3 L = safeNormalize(mix(sunArcDir, moonArcDir, nightFactor), sunDir); sunDir = L; H = safeNormalize(L + V, N);
     vec3 materialEmission = albedo * emissive;
     float sourceRoughness = pc.albedoRoughness.a;
 
@@ -510,5 +510,5 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
   float fogFactor = clamp((dist - 170.0) / 420.0, 0.0, 0.48) * 0.42;
   hdrColor = mix(hdrColor, hazeColor, fogFactor);
 
-    outColor = vec4(sqrt(max(acesFast(hdrColor), vec3(0.0001))), 1.0);
+    if (motionBlur > 0.02 && matType != 10 && matType != 12) { float edgeMask = smoothstep(10.0, 48.0, fragCamDist) * (1.0 - smoothstep(0.0, 12.0, abs(fragWorldPos.y - 1.5)) * 0.35); float speedBloom = motionBlur * clamp(edgeMask, 0.0, 1.0) * 0.18; vec3 streakTint = mix(vec3(0.95, 0.96, 1.0), vec3(1.0, 0.85, 0.65), sunsetFactor); hdrColor += (hdrColor * 0.65 + streakTint * 0.35) * speedBloom; } outColor = vec4(sqrt(max(acesFast(hdrColor), vec3(0.0001))), 1.0);
 }
