@@ -1985,7 +1985,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkBeginCommandBuffer(cmd, &bi);
 
-    float dayFactor = clampf(std::sin((game.timeOfDayHours() - 6.0f) * (3.14159f / 12.0f)), 0.05f, 1.0f);
+    float dayFactor = clampf(std::sin((game.timeOfDayHours() - 6.0f) * (3.14159f / 12.0f)), 0.05f, 1.0f); float speedMotionBlur = 0.0f; if (game.player().activeVehicleIndex >= 0 && static_cast<size_t>(game.player().activeVehicleIndex) < game.vehicles().size()) { const float spd = std::fabs(game.vehicles()[static_cast<size_t>(game.player().activeVehicleIndex)].speedKmh); speedMotionBlur = clampf((spd - 45.0f) / 235.0f, 0.0f, 1.0f); } const float baseSun = std::clamp(dayFactor * 2.15f, 0.14f, 2.25f); const float packedSunMotion = std::floor(speedMotionBlur * 100.0f) * 10.0f + baseSun;
     VkClearValue clears[2]{};
         float sunY = std::sin((game.timeOfDayHours() - 6.0f) * (6.2831853f / 24.0f)); float dayAmt = clampf((sunY + 0.12f) / 0.40f, 0.0f, 1.0f); float setAmt = clampf(1.0f - std::fabs(sunY) * 4.0f, 0.0f, 1.0f) * clampf((sunY + 0.22f) / 0.26f, 0.0f, 1.0f); float ngtAmt = 1.0f - clampf((sunY + 0.18f) / 0.32f, 0.0f, 1.0f); float wSum = std::max(dayAmt + setAmt + ngtAmt, 0.0001f); clears[0].color = {{(0.38f * dayAmt + 0.92f * setAmt + 0.04f * ngtAmt) / wSum, (0.68f * dayAmt + 0.48f * setAmt + 0.06f * ngtAmt) / wSum, (0.95f * dayAmt + 0.28f * setAmt + 0.14f * ngtAmt) / wSum, 1.0f}};
     clears[1].depthStencil = {1.0f, 0};
@@ -2041,7 +2041,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         pc.metallicEmissiveWindTime[3] = elapsedTime;
         pc.camXZSunMat[0] = camPos.x;
         pc.camXZSunMat[1] = camPos.z;
-        pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
+        pc.camXZSunMat[2] = packedSunMotion;
         pc.camXZSunMat[3] = static_cast<float>(box.materialType) + box.clearcoat * 0.5f;
 
         vkCmdPushConstants(cmd, pipelineLayout_,
@@ -2055,7 +2055,7 @@ for (int ri = 0; ri < 96; ++ri) {
         float hz = std::fmod(std::sin(static_cast<float>(ri) * 78.233f + 4.7f) * 24634.6345f, 1.0f); if (hz < 0.0f) hz += 1.0f;
         float hy = std::fmod(std::sin(static_cast<float>(ri) * 39.425f + 7.1f) * 19531.3125f, 1.0f); if (hy < 0.0f) hy += 1.0f;
         float rx = camPos.x + (hx - 0.5f) * 52.0f; float rz = camPos.z + (hz - 0.5f) * 52.0f; float ry = 24.0f - std::fmod(hy * 24.0f + elapsedTime * 24.0f, 24.0f); if (ry < 0.0f) ry += 24.0f;
-    {        PushConstants3D rpc{}; Vec3 rpos{rx, ry, rz}; rpc.mvp = vp * Mat4::translateRotateScale(rpos, 0.0f, {0.022f, 1.45f, 0.022f}); rpc.worldPosYaw[0] = rpos.x; rpc.worldPosYaw[1] = rpos.y; rpc.worldPosYaw[2] = rpos.z; rpc.albedoRoughness[0] = 0.76f; rpc.albedoRoughness[1] = 0.86f; rpc.albedoRoughness[2] = 0.96f; rpc.albedoRoughness[3] = 0.15f; rpc.metallicEmissiveWindTime[1] = 0.65f; rpc.metallicEmissiveWindTime[3] = elapsedTime; rpc.camXZSunMat[0] = camPos.x; rpc.camXZSunMat[1] = camPos.z; rpc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f); vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants3D), &rpc); vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); }
+    {        PushConstants3D rpc{}; Vec3 rpos{rx, ry, rz}; rpc.mvp = vp * Mat4::translateRotateScale(rpos, 0.0f, {0.022f, 1.45f, 0.022f}); rpc.worldPosYaw[0] = rpos.x; rpc.worldPosYaw[1] = rpos.y; rpc.worldPosYaw[2] = rpos.z; rpc.albedoRoughness[0] = 0.76f; rpc.albedoRoughness[1] = 0.86f; rpc.albedoRoughness[2] = 0.96f; rpc.albedoRoughness[3] = 0.15f; rpc.metallicEmissiveWindTime[1] = 0.65f; rpc.metallicEmissiveWindTime[3] = elapsedTime; rpc.camXZSunMat[0] = camPos.x; rpc.camXZSunMat[1] = camPos.z; rpc.camXZSunMat[2] = packedSunMotion; vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants3D), &rpc); vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); }
 }
         // Grounded 3D Contact Shadow Pads under Lucia & nearby vehicles
 auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
@@ -2168,7 +2168,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                     pc.metallicEmissiveWindTime[3] = elapsedTime;
                     pc.camXZSunMat[0] = camPos.x;
                     pc.camXZSunMat[1] = camPos.z;
-                    pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
+                    pc.camXZSunMat[2] = packedSunMotion;
                     pc.camXZSunMat[3] = static_cast<float>(box.materialType);
                     vkCmdPushConstants(cmd, pipelineLayout_,
                                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -2220,7 +2220,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
-            pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
+            pc.camXZSunMat[2] = packedSunMotion;
             pc.camXZSunMat[3] = static_cast<float>(box.materialType);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -2318,7 +2318,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
-            pc.camXZSunMat[2] = std::max(1.70f, dayFactor * 2.4f);
+            pc.camXZSunMat[2] = (vehicle.isPlayerControlled ? baseSun : packedSunMotion);
             pc.camXZSunMat[3] = static_cast<float>(matType) + (primitive.isGlass ? 0.95f * 0.5f : 0.0f);
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -2348,7 +2348,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         skyPc.metallicEmissiveWindTime[3] = elapsedTime;
         skyPc.camXZSunMat[0] = camPos.x;
         skyPc.camXZSunMat[1] = camPos.z;
-        skyPc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
+        skyPc.camXZSunMat[2] = packedSunMotion;
         skyPc.camXZSunMat[3] = 12.0f;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                                 0, 1, &fallbackTextureSet_, 0, nullptr);
