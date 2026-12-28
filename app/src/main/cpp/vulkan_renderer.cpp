@@ -2100,7 +2100,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
                                     box.assetFile == "gas_station_4k.glb" ||
                                     box.assetFile == "forest_waterfall_house (1).glb";
-        const float maxDist = box.assetFile == "forest_waterfall_house (1).glb"
+        const float maxDist = box.assetFile == "road_hd.glb" ? 9000.0f : box.assetFile == "forest_waterfall_house (1).glb"
                                   ? 260.0f
                                   : (isBuildingPack ? 155.0f : 115.0f);
         if (!box.mainCharacter && length(box.position - camPos) > maxDist) continue;
@@ -2108,7 +2108,77 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
         }
-        if (box.assetFile == "forest_trees_scene.glb") { const float treeDist = length(box.position - camPos); if (treeDist <= 125.0f) forestTreeCandidates.push_back({treeDist, idx}); } else { visibleGlbIndices.push_back(idx); } } if (!forestTreeCandidates.empty()) { std::sort(forestTreeCandidates.begin(), forestTreeCandidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; }); const size_t maxTrees = std::min<size_t>(8u, forestTreeCandidates.size()); for (size_t ti = 0; ti < maxTrees; ++ti) visibleGlbIndices.push_back(forestTreeCandidates[ti].second); } std::sort(visibleGlbIndices.begin(), visibleGlbIndices.end(), [&](size_t a, size_t b) { return frameInstances_[a].assetFile < frameInstances_[b].assetFile; }); for (size_t idx : visibleGlbIndices) { const RenderBoxInstance& box = frameInstances_[idx]; auto model = gltfModels_.find(box.assetFile); if (model == gltfModels_.end()) continue; const Vec3 modelScale{
+        if (box.assetFile == "forest_trees_scene.glb") { const float treeDist = length(box.position - camPos); if (treeDist <= 125.0f) forestTreeCandidates.push_back({treeDist, idx}); } else { visibleGlbIndices.push_back(idx); } } if (!forestTreeCandidates.empty()) { std::sort(forestTreeCandidates.begin(), forestTreeCandidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; }); const size_t maxTrees = std::min<size_t>(8u, forestTreeCandidates.size()); for (size_t ti = 0; ti < maxTrees; ++ti) visibleGlbIndices.push_back(forestTreeCandidates[ti].second); } std::sort(visibleGlbIndices.begin(), visibleGlbIndices.end(), [&](size_t a, size_t b) { return frameInstances_[a].assetFile < frameInstances_[b].assetFile; }); for (size_t idx : visibleGlbIndices) { const RenderBoxInstance& box = frameInstances_[idx]; auto model = gltfModels_.find(box.assetFile); if (model == gltfModels_.end()) continue; 
+        if (box.assetFile == "road_hd.glb") {
+            const bool alongX = (box.scale.x >= box.scale.z);
+            const float roadLen = alongX ? box.scale.x : box.scale.z;
+            const float roadWid = alongX ? box.scale.z : box.scale.x;
+            const float tileLen = 32.0f;
+            const float roadYaw = alongX ? (box.yawRad + 1.5707963f) : box.yawRad;
+            const float camCoord = alongX ? camPos.x : camPos.z;
+            const float centerCoord = alongX ? box.position.x : box.position.z;
+            const float minOffset = std::max(-roadLen * 0.5f, camCoord - centerCoord - 220.0f);
+            const float maxOffset = std::min(roadLen * 0.5f, camCoord - centerCoord + 220.0f);
+            const Vec3 tileScale{
+                roadWid / std::max(0.001f, model->second.targetDimensions.x),
+                std::max(0.18f, box.scale.y) / std::max(0.001f, model->second.targetDimensions.y),
+                tileLen / std::max(0.001f, model->second.targetDimensions.z)
+            };
+            const float dirX = alongX ? 1.0f : 0.0f;
+            const float dirZ = alongX ? 0.0f : 1.0f;
+            for (float offset = minOffset; offset <= maxOffset; offset += tileLen) {
+                const float clampedLen = std::min(tileLen, maxOffset - offset + 0.01f);
+                if (clampedLen < 0.5f) continue;
+                const float centerOffset = offset + tileLen * 0.5f;
+                const Vec3 tilePos{
+                    box.position.x + dirX * centerOffset,
+                    box.position.y,
+                    box.position.z + dirZ * centerOffset
+                };
+                if (length(tilePos - camPos) > 240.0f) continue;
+                const Mat4 tileTransform = Mat4::translateRotateScale(tilePos, roadYaw, tileScale);
+                for (const GltfPrimitiveResource& primitive : model->second.primitives) {
+                    VkDeviceSize modelOffset = 0;
+                    if (primitive.vertexBuffer != lastVb) {
+                        vkCmdBindVertexBuffers(cmd, 0, 1, &primitive.vertexBuffer, &modelOffset);
+                        lastVb = primitive.vertexBuffer;
+                    }
+                    if (primitive.indexBuffer != lastIb) {
+                        vkCmdBindIndexBuffer(cmd, primitive.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+                        lastIb = primitive.indexBuffer;
+                    }
+                    if (primitive.textureSet != lastDs) {
+                        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
+                                                0, 1, &primitive.textureSet, 0, nullptr);
+                        lastDs = primitive.textureSet;
+                    }
+                    PushConstants3D pc{};
+                    pc.mvp = vp * tileTransform;
+                    pc.worldPosYaw[0] = tilePos.x;
+                    pc.worldPosYaw[1] = tilePos.y;
+                    pc.worldPosYaw[2] = tilePos.z;
+                    pc.worldPosYaw[3] = roadYaw;
+                    pc.albedoRoughness[0] = primitive.baseColor[0];
+                    pc.albedoRoughness[1] = primitive.baseColor[1];
+                    pc.albedoRoughness[2] = primitive.baseColor[2];
+                    pc.albedoRoughness[3] = primitive.roughness;
+                    pc.metallicEmissiveWindTime[0] = primitive.metallic;
+                    pc.metallicEmissiveWindTime[1] = primitive.emissive;
+                    pc.metallicEmissiveWindTime[2] = box.windStrength;
+                    pc.metallicEmissiveWindTime[3] = elapsedTime;
+                    pc.camXZSunMat[0] = camPos.x;
+                    pc.camXZSunMat[1] = camPos.z;
+                    pc.camXZSunMat[2] = std::max(1.55f, dayFactor * 2.4f);
+                    pc.camXZSunMat[3] = static_cast<float>(box.materialType);
+                    vkCmdPushConstants(cmd, pipelineLayout_,
+                                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                       0, sizeof(PushConstants3D), &pc);
+                    vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
+                }
+            }
+            continue;
+        }
+        const Vec3 modelScale{
             box.scale.x / std::max(0.001f, model->second.targetDimensions.x),
             box.scale.y / std::max(0.001f, model->second.targetDimensions.y),
             box.scale.z / std::max(0.001f, model->second.targetDimensions.z)
