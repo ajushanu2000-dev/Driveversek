@@ -62,6 +62,7 @@ jobs:
               ("lexus_lfa_2012_patrol.zip", "lexus_lfa_2012_patrol.glb", "lamborghini_aventador.glb"),
               ("ford_shelby_gt500_patrol.zip", "ford_shelby_gt500_patrol.glb", "nissan_gtr_patrol_2013.glb"),
               ("ambulance_shvan92.zip", "ambulance_shvan92.glb", "toyota_alphard_2025.glb"),
+              ("road-hd.zip", "road_hd.glb", None),
           ]
 
           for src_name, out_name, fallback_name in targets:
