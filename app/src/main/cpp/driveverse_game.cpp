@@ -3368,7 +3368,7 @@ void DriveVerseGame::buildRenderInstances(std::vector<RenderBoxInstance>& outBox
     outBoxes.reserve(staticMeshes_.size() + vehicles_.size() * 11 + npcs_.size() + 40);
     const FrustumPlanes6 frustum = extractFrustumPlanes6(viewProj); visibleCellsLastFrame_ = 0; culledStaticMeshesLastFrame_ = 0;
     // 1. Static 4K world (352 meshes with per-surface 4K PBR material types)
-    auto emitStaticMesh = [&](const StaticMesh& m) {
+    auto emitStaticMesh = [&](const StaticMesh& m) { if (m.name.rfind("RoadPuddle_", 0) == 0) return;
         const float maxDim = std::max(m.scale.x, std::max(m.scale.y, m.scale.z));
         if (maxDim < 180.0f) {
             const float dx = m.position.x - cameraPos.x;
