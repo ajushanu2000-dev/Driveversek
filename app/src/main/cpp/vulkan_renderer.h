@@ -64,10 +64,14 @@ public:
 #endif
 
     bool isInitialized() const { return initialized_; }
+    uint32_t lastFrameDrawCalls() const { return lastFrameDrawCalls_; }
+    uint32_t lastFrameTriangles() const { return lastFrameTriangles_; }
 
 private:
     bool initialized_ = false;
     std::vector<RenderBoxInstance> frameInstances_;
+    uint32_t lastFrameDrawCalls_ = 0;
+    uint32_t lastFrameTriangles_ = 0;
 
 #ifdef __ANDROID__
     struct GltfTextureResource {
