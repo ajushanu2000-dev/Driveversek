@@ -2050,7 +2050,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
     }
     // Lightweight 3D falling rain streak pass (96 camera-centered parallax streaks)
-for (int ri = 0; ri < 96; ++ri) {
+for (int ri = 0; ri < 0; ++ri) {
         float hx = std::fmod(std::sin(static_cast<float>(ri) * 12.9898f + 1.3f) * 43758.5453f, 1.0f); if (hx < 0.0f) hx += 1.0f;
         float hz = std::fmod(std::sin(static_cast<float>(ri) * 78.233f + 4.7f) * 24634.6345f, 1.0f); if (hz < 0.0f) hz += 1.0f;
         float hy = std::fmod(std::sin(static_cast<float>(ri) * 39.425f + 7.1f) * 19531.3125f, 1.0f); if (hy < 0.0f) hy += 1.0f;
