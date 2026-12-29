@@ -418,6 +418,8 @@ struct VehicleInstance {
     float dentLeft = 0.0f;
     float dentRight = 0.0f;
     float windshieldCrack = 0.0f;
+    std::array<float, 4> wheelDamage{0.0f, 0.0f, 0.0f, 0.0f}; // 0=FL, 1=FR, 2=RL, 3=RR
+float chassisDamage = 0.0f;
     bool isWrecked = false;
     float lastCrashImpulse = 0.0f;
     bool sirenActive = false;
