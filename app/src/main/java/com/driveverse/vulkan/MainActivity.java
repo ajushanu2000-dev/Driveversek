@@ -195,13 +195,13 @@ public final class MainActivity extends NativeActivity {
 
     private void updateHud(boolean driving, int speedKmh, int fuelPercent,
                            float steeringAngleDegrees, String gear, long cashInr,
-                           float fps,
+                           float fps, int drawCalls, int triangles,
                            boolean nearCar, boolean nearLift, boolean lightsOn,
                            boolean phoneOpen, int phonePage, String primary,
                            String secondary, String tertiary, String status) {
         try {
             HudState next = new HudState(driving, speedKmh, fuelPercent,
-                    fps, steeringAngleDegrees, gear, cashInr,
+                    fps, drawCalls, triangles, steeringAngleDegrees, gear, cashInr,
                     nearCar, nearLift, lightsOn, phoneOpen, phonePage,
                     primary, secondary, tertiary, status);
             HudView view = hudView;
@@ -395,7 +395,7 @@ public final class MainActivity extends NativeActivity {
             text.setColor(Color.rgb(0x7D, 0xD3, 0xFC));
             text.setTextSize(baseTextSize * 0.78f);
             label(canvas, String.format(Locale.US, "%.0f FPS", current.fps),
-                    width * 0.345f, height * 0.075f, text);
+                    width * 0.345f, height * 0.075f, text); drawGlassCard(canvas, width * 0.515f, height * 0.075f, width * 0.20f, height * 0.078f, shortSide * 0.026f, Color.argb(0xCC, 0x0B, 0x13, 0x26), Color.argb(0xBF, 0x13, 0x22, 0x3A), Color.argb(0x66, 0x94, 0xA3, 0xB8)); text.setColor(Color.rgb(0xE2, 0xE8, 0xF0)); text.setTextSize(baseTextSize * 0.68f); String statsText = current.triangles >= 1000 ? String.format(Locale.US, "DC %d | %.1fk \u0394", current.drawCalls, current.triangles / 1000.0f) : String.format(Locale.US, "DC %d | %d \u0394", current.drawCalls, current.triangles); label(canvas, statsText, width * 0.515f, height * 0.075f, text);
             text.setColor(Color.WHITE);
             text.setTextSize(baseTextSize);
         }
@@ -693,7 +693,7 @@ public final class MainActivity extends NativeActivity {
         final boolean driving;
         final int speedKmh;
         final int fuelPercent;
-        final float fps;
+        final float fps; final int drawCalls; final int triangles;
         final float steeringAngleDegrees;
         final String gear;
         final long cashInr;
@@ -707,7 +707,7 @@ public final class MainActivity extends NativeActivity {
         final String tertiary;
         final String status;
 
-        HudState(boolean driving, int speedKmh, int fuelPercent, float fps,
+        HudState(boolean driving, int speedKmh, int fuelPercent, float fps, int drawCalls, int triangles,
                  float steeringAngleDegrees, String gear, long cashInr,
                  boolean nearCar, boolean nearLift, boolean lightsOn,
                  boolean phoneOpen, int phonePage, String primary, String secondary,
@@ -715,7 +715,7 @@ public final class MainActivity extends NativeActivity {
             this.driving = driving;
             this.speedKmh = speedKmh;
             this.fuelPercent = fuelPercent;
-            this.fps = fps;
+            this.fps = fps; this.drawCalls = drawCalls; this.triangles = triangles;
             this.steeringAngleDegrees = steeringAngleDegrees;
             this.gear = gear;
             this.cashInr = cashInr;
@@ -731,7 +731,7 @@ public final class MainActivity extends NativeActivity {
         }
 
         static HudState empty() {
-            return new HudState(false, 0, 0, 0.0f, 0.0f, "G1", 2500000L,
+            return new HudState(false, 0, 0, 0.0f, 0, 0, 0.0f, "G1", 2500000L,
                     false, false, false,
                     false, 0, "", "", "", "");
         }
@@ -742,7 +742,7 @@ public final class MainActivity extends NativeActivity {
             HudState value = (HudState) other;
             return driving == value.driving && speedKmh == value.speedKmh
                     && fuelPercent == value.fuelPercent
-                    && Float.compare(fps, value.fps) == 0
+                    && Float.compare(fps, value.fps) == 0 && drawCalls == value.drawCalls && triangles == value.triangles
                     && Float.compare(steeringAngleDegrees, value.steeringAngleDegrees) == 0
                     && cashInr == value.cashInr && nearCar == value.nearCar
                     && nearLift == value.nearLift && lightsOn == value.lightsOn
