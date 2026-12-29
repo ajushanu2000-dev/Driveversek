@@ -108,21 +108,43 @@ void main() {
             localPos.y += breath * smoothstep(0.0, 0.48, localPos.y);
             localPos.z += breath * smoothstep(0.0, 0.42, localPos.y);
         }
-    } else if (matType == 2 && extra > 0.01) {
-        // Real-time Car Crash Deformation (bent/crumpled bumper, hood, fenders & doors)
-        fragDamage = clamp(extra, 0.0, 1.0);
-        float frontRearMask = smoothstep(0.35, 1.85, abs(localPos.z));
-        float sideMask = smoothstep(0.45, 0.92, abs(localPos.x));
-        float impactZone = clamp(frontRearMask + sideMask * 0.65, 0.0, 1.0);
-        float upperMask = smoothstep(0.08, 1.05, localPos.y);
-        float ripple1 = sin(localPos.x * 8.3 + localPos.y * 5.7 + localPos.z * 3.9);
-        float ripple2 = cos(localPos.x * 13.1 - localPos.z * 6.4 + localPos.y * 4.2);
-        float dent = fragDamage * impactZone * upperMask;
-        localPos.z *= (1.0 - dent * 0.24);
-        localPos.y -= dent * (0.04 + abs(ripple1) * 0.14);
-        localPos.x += dent * (ripple1 * 0.08 + ripple2 * 0.04);
-        // Warp normals so reflections visibly bend across crumpled metal panels
-        localNormal = normalize(localNormal + vec3(ripple1 * 0.45, ripple2 * 0.35, -ripple1 * 0.30) * dent);
+    } else if (matType == 2 && extra > 0.5) {
+        // Strictly Localized 4-Zone Car Crash Deformation (Front / Rear / Left / Right independently!)
+        uint packedDent = uint(extra + 0.5);
+        float dFront = float(packedDent & 15u) / 15.0;
+        float dRear  = float((packedDent >> 4u) & 15u) / 15.0;
+        float dLeft  = float((packedDent >> 8u) & 15u) / 15.0;
+        float dRight = float((packedDent >> 12u) & 15u) / 15.0;
+
+        float yMask = smoothstep(0.06, 0.95, localPos.y);
+        float mFront = smoothstep(0.32, 1.55,  localPos.z) * yMask;
+        float mRear  = smoothstep(0.32, 1.55, -localPos.z) * yMask;
+        float mLeft  = smoothstep(0.38, 0.86, -localPos.x) * yMask * smoothstep(1.85, 0.55, abs(localPos.z));
+        float mRight = smoothstep(0.38, 0.86,  localPos.x) * yMask * smoothstep(1.85, 0.55, abs(localPos.z));
+
+        float fDent = mFront * dFront;
+        float rDent = mRear  * dRear;
+        float lDent = mLeft  * dLeft;
+        float rtDent = mRight * dRight;
+        float localDent = clamp(fDent + rDent + lDent + rtDent, 0.0, 1.0);
+        fragDamage = localDent;
+
+        if (localDent > 0.005) {
+            float ripple1 = sin(localPos.x * 8.3 + localPos.y * 5.7 + localPos.z * 3.9);
+            float ripple2 = cos(localPos.x * 13.1 - localPos.z * 6.4 + localPos.y * 4.2);
+            // Push ONLY the impacted zone inward + subtle crease buckling on bonnet/boot/doors
+            localPos.z -= fDent * (0.28 + abs(ripple1) * 0.08);
+            localPos.z += rDent * (0.28 + abs(ripple1) * 0.08);
+            localPos.x += lDent * (0.22 + abs(ripple2) * 0.06);
+            localPos.x -= rtDent * (0.22 + abs(ripple2) * 0.06);
+            localPos.y += (fDent + rDent) * ripple1 * 0.06 - (lDent + rtDent) * abs(ripple2) * 0.04;
+            localNormal = normalize(localNormal + vec3(ripple1 * 0.42, ripple2 * 0.32, -ripple1 * 0.28) * localDent);
+        }
+    } else if (matType == 8 && extra > 0.05) {
+        // Localized Damaged Wheel Bent-Axle Wobble & Suspension Camber (ONLY on impacted wheel!)
+        float wDmg = clamp(extra, 0.0, 1.0);
+        localPos.x += sin(elapsedTime * 12.0 + localPos.y * 4.0) * wDmg * 0.045;
+        localPos.y += wDmg * 0.05;
     } else if (matType == 1 && extra > 0.01) {
         // Damaged Car Glass (windshield & windows: pass damage to fragment shader for spiderweb cracks, never wind-sway)
         fragDamage = clamp(extra, 0.0, 1.0);
