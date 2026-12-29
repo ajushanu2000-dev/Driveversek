@@ -2333,7 +2333,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         VkDeviceSize skyOffset = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &cubeVertexBuffer_, &skyOffset);
         PushConstants3D skyPc{};
-        Mat4 skyModel = Mat4::translateRotateScale(camPos, 0.0f, {2200.0f, 2200.0f, 2200.0f});
+        Mat4 skyModel = Mat4::translateRotateScale(camPos, 0.0f, {1050.0f, 1050.0f, 1050.0f});
         skyPc.mvp = vp * skyModel;
         skyPc.worldPosYaw[0] = camPos.x;
         skyPc.worldPosYaw[1] = camPos.y;
