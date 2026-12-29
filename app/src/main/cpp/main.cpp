@@ -380,7 +380,7 @@ void publishHudState(const EngineAppState& state) {
                         activeVehicle >= 0 ? JNI_TRUE : JNI_FALSE,
                         static_cast<jint>(speedKmh), static_cast<jint>(fuelPercent),
                         static_cast<jfloat>(state.steeringAngleDegrees), javaGear, cash,
-                        static_cast<jfloat>(state.fps),
+                        static_cast<jfloat>(state.fps), static_cast<jint>(state.renderer.lastFrameDrawCalls()), static_cast<jint>(state.renderer.lastFrameTriangles()),
                         nearCar ? JNI_TRUE : JNI_FALSE,
                         nearLift ? JNI_TRUE : JNI_FALSE,
                         lightsOn ? JNI_TRUE : JNI_FALSE,
@@ -606,7 +606,7 @@ Java_com_driveverse_vulkan_MainActivity_nativeAttach(JNIEnv* env, jobject activi
     jclass activityClass = env->GetObjectClass(activity);
     if (activityClass == nullptr) return JNI_FALSE;
     jmethodID updateMethod = env->GetMethodID(activityClass, "updateHud",
-        "(ZIIFLjava/lang/String;JFZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+        "(ZIIFLjava/lang/String;JFIIZZZZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     env->DeleteLocalRef(activityClass);
     if (updateMethod == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
