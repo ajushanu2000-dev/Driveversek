@@ -3930,7 +3930,7 @@ void DriveVerseGame::computeCameraMatrices(
         
         outView = Mat4::lookAt(outCamPos, target, {0.0f, 1.0f, 0.0f});
     }
-    outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.25f, 3500.0f);
+    outProj = Mat4::perspective(60.0f * (kPi / 180.0f), aspect, 0.25f, 620.0f);
 }
 
 size_t DriveVerseGame::totalDynamicEntities() const {
