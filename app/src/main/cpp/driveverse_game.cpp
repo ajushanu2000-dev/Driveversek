@@ -2540,13 +2540,22 @@ player_.fallTimer = 3.0f;
 }
 
 void DriveVerseGame::applyVehicleCrashDamage(size_t vehicleIndex, const Vec3& localImpactDir, float impulse) {
-    if (vehicleIndex >= vehicles_.size() || impulse <= 1.2f) return;
+    if (vehicleIndex >= vehicles_.size() || impulse <= 1.2f) {
+        return;
+    }
     VehicleInstance& v = vehicles_[vehicleIndex];
     const float dirLen = std::hypot(localImpactDir.x, localImpactDir.z); const float dirX = (dirLen > 1e-4f) ? (localImpactDir.x / dirLen) : 0.0f; const float dirZ = (dirLen > 1e-4f) ? (localImpactDir.z / dirLen) : 1.0f; const float normForce = clampf((impulse - 1.2f) / 14.0f, 0.0f, 1.0f); const float dmg = clampf(impulse * (0.95f + 0.06f * impulse), 1.5f, 42.0f); const float wFront = std::max(0.0f, dirZ) * std::max(0.0f, dirZ); const float wRear = std::max(0.0f, -dirZ) * std::max(0.0f, -dirZ); const float wRight = std::max(0.0f, dirX) * std::max(0.0f, dirX); const float wLeft = std::max(0.0f, -dirX) * std::max(0.0f, -dirX); const float panelScale = 0.014f + 0.008f * normForce; const float structuralFactor = (wFront > 0.35f ? 0.85f : 0.45f) + (impulse > 6.5f ? 0.35f : 0.0f);
     v.health = std::max(0.0f, v.health - dmg * structuralFactor); v.chassisDamage = clampf(v.chassisDamage + (impulse > 6.0f ? dmg * 0.01f : 0.0f), 0.0f, 1.0f);
     v.lastCrashImpulse = impulse;
 
-    if (wFront > 0.12f) v.dentFront = clampf(v.dentFront + dmg * panelScale * wFront, 0.0f, 1.0f); if (wRear > 0.12f) v.dentRear = clampf(v.dentRear + dmg * panelScale * wRear, 0.0f, 1.0f); if (wLeft > 0.12f) v.dentLeft = clampf(v.dentLeft + dmg * panelScale * wLeft, 0.0f, 1.0f); if (wRight > 0.12f) v.dentRight = clampf(v.dentRight + dmg * panelScale * wRight, 0.0f, 1.0f); if (wFront > 0.12f && wLeft > 0.12f) v.wheelDamage[0] = clampf(v.wheelDamage[0] + dmg * 0.015f, 0.0f, 1.0f); if (wFront > 0.12f && wRight > 0.12f) v.wheelDamage[1] = clampf(v.wheelDamage[1] + dmg * 0.015f, 0.0f, 1.0f); if (wRear > 0.12f && wLeft > 0.12f) v.wheelDamage[2] = clampf(v.wheelDamage[2] + dmg * 0.015f, 0.0f, 1.0f); if (wRear > 0.12f && wRight > 0.12f) v.wheelDamage[3] = clampf(v.wheelDamage[3] + dmg * 0.015f, 0.0f, 1.0f);
+    if (wFront > 0.12f) { v.dentFront = clampf(v.dentFront + dmg * panelScale * wFront, 0.0f, 1.0f); }
+if (wRear > 0.12f) { v.dentRear = clampf(v.dentRear + dmg * panelScale * wRear, 0.0f, 1.0f); }
+if (wLeft > 0.12f) { v.dentLeft = clampf(v.dentLeft + dmg * panelScale * wLeft, 0.0f, 1.0f); }
+if (wRight > 0.12f) { v.dentRight = clampf(v.dentRight + dmg * panelScale * wRight, 0.0f, 1.0f); }
+if (wFront > 0.12f && wLeft > 0.12f) { v.wheelDamage[0] = clampf(v.wheelDamage[0] + dmg * 0.015f, 0.0f, 1.0f); }
+if (wFront > 0.12f && wRight > 0.12f) { v.wheelDamage[1] = clampf(v.wheelDamage[1] + dmg * 0.015f, 0.0f, 1.0f); }
+if (wRear > 0.12f && wLeft > 0.12f) { v.wheelDamage[2] = clampf(v.wheelDamage[2] + dmg * 0.015f, 0.0f, 1.0f); }
+if (wRear > 0.12f && wRight > 0.12f) { v.wheelDamage[3] = clampf(v.wheelDamage[3] + dmg * 0.015f, 0.0f, 1.0f); }
     /* if (localImpactDir.z >= 0.25f) {
         v.dentFront = clampf(v.dentFront + dmg * 0.018f, 0.0f, 1.0f);
         dented = true;
