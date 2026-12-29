@@ -2314,7 +2314,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             pc.albedoRoughness[3] = cRoughness;
             pc.metallicEmissiveWindTime[0] = cMetallic;
             pc.metallicEmissiveWindTime[1] = primitive.emissive;
-                pc.metallicEmissiveWindTime[2] = primitive.isWheel ? 0.0f : clampf((100.0f - vehicle.health) * 0.01f, 0.0f, 1.0f);
+                if (primitive.isWheel) { const int corner = (primitive.wheelPivot.z >= 0.0f ? 0 : 2) + (primitive.wheelPivot.x >= 0.0f ? 1 : 0); pc.metallicEmissiveWindTime[2] = clampf(vehicle.wheelDamage[static_cast<size_t>(corner)], 0.0f, 1.0f); } else if (primitive.isGlass) { pc.metallicEmissiveWindTime[2] = clampf(vehicle.windshieldCrack, 0.0f, 1.0f); } else { const uint32_t qF = static_cast<uint32_t>(std::round(clampf(vehicle.dentFront, 0.0f, 1.0f) * 15.0f)); const uint32_t qR = static_cast<uint32_t>(std::round(clampf(vehicle.dentRear, 0.0f, 1.0f) * 15.0f)); const uint32_t qL = static_cast<uint32_t>(std::round(clampf(vehicle.dentLeft, 0.0f, 1.0f) * 15.0f)); const uint32_t qRt = static_cast<uint32_t>(std::round(clampf(vehicle.dentRight, 0.0f, 1.0f) * 15.0f)); const uint32_t packedZones = qF | (qR << 4u) | (qL << 8u) | (qRt << 12u); pc.metallicEmissiveWindTime[2] = static_cast<float>(packedZones); }
             pc.metallicEmissiveWindTime[3] = elapsedTime;
             pc.camXZSunMat[0] = camPos.x;
             pc.camXZSunMat[1] = camPos.z;
