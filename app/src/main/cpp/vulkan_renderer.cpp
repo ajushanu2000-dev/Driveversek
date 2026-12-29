@@ -577,6 +577,7 @@ bool isSphereVisible(const CameraFrustum& frustum, const Vec3& position,
     }
     return true;
 }
+bool isBoxVisible(const CameraFrustum& frustum, const Vec3& position, const Vec3& scale, float yawRad, const Vec3& cameraPosition, float maxDrawDist, float vertexPad) { const float hx = std::fabs(scale.x) * 0.5f + vertexPad; const float hy = std::fabs(scale.y) * 0.5f + vertexPad; const float hz = std::fabs(scale.z) * 0.5f + vertexPad; const float c = std::cos(yawRad); const float s = std::sin(yawRad); const float dx = cameraPosition.x - position.x; const float dy = cameraPosition.y - position.y; const float dz = cameraPosition.z - position.z; const float lx = dx * c - dz * s; const float lz = dx * s + dz * c; const float ex = std::max(0.0f, std::fabs(lx) - hx); const float ey = std::max(0.0f, std::fabs(dy) - hy); const float ez = std::max(0.0f, std::fabs(lz) - hz); if (ex * ex + ey * ey + ez * ez > maxDrawDist * maxDrawDist) return false; for (const FrustumPlane& plane : frustum.planes) { const float signedDist = plane.x * position.x + plane.y * position.y + plane.z * position.z + plane.distance; const float r = std::fabs(plane.x * c + plane.z * s) * hx + std::fabs(plane.y) * hy + std::fabs(-plane.x * s + plane.z * c) * hz; if (signedDist < -r) return false; } return true; }
 
 }  // namespace
 
@@ -1997,7 +1998,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     rpBI.clearValueCount = 2;
     rpBI.pClearValues = clears;
 
-    vkCmdBeginRenderPass(cmd, &rpBI, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBeginRenderPass(cmd, &rpBI, VK_SUBPASS_CONTENTS_INLINE); uint32_t frameDrawCalls = 0; uint32_t frameTriangles = 0;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &cubeVertexBuffer_, &offset);
@@ -2023,7 +2024,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         }
         const float boxRadius = length(box.scale) * 0.5f;
         if (boxRadius < 4.5f && length(box.position - camPos) > 65.0f) continue;
-        if (!isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
+        if (!isBoxVisible(frustum, box.position, box.scale, box.yawRad, camPos, 320.0f, box.windStrength > 0.0f ? 1.8f : 0.75f)) continue;
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
         pc.mvp = vp * model;
@@ -2047,7 +2048,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         vkCmdPushConstants(cmd, pipelineLayout_,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(PushConstants3D), &pc);
-        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
+        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u;
     }
     // Lightweight 3D falling rain streak pass (96 camera-centered parallax streaks)
 for (int ri = 0; ri < 0; ++ri) {
@@ -2055,7 +2056,7 @@ for (int ri = 0; ri < 0; ++ri) {
         float hz = std::fmod(std::sin(static_cast<float>(ri) * 78.233f + 4.7f) * 24634.6345f, 1.0f); if (hz < 0.0f) hz += 1.0f;
         float hy = std::fmod(std::sin(static_cast<float>(ri) * 39.425f + 7.1f) * 19531.3125f, 1.0f); if (hy < 0.0f) hy += 1.0f;
         float rx = camPos.x + (hx - 0.5f) * 52.0f; float rz = camPos.z + (hz - 0.5f) * 52.0f; float ry = 24.0f - std::fmod(hy * 24.0f + elapsedTime * 24.0f, 24.0f); if (ry < 0.0f) ry += 24.0f;
-    {        PushConstants3D rpc{}; Vec3 rpos{rx, ry, rz}; rpc.mvp = vp * Mat4::translateRotateScale(rpos, 0.0f, {0.022f, 1.45f, 0.022f}); rpc.worldPosYaw[0] = rpos.x; rpc.worldPosYaw[1] = rpos.y; rpc.worldPosYaw[2] = rpos.z; rpc.albedoRoughness[0] = 0.76f; rpc.albedoRoughness[1] = 0.86f; rpc.albedoRoughness[2] = 0.96f; rpc.albedoRoughness[3] = 0.15f; rpc.metallicEmissiveWindTime[1] = 0.65f; rpc.metallicEmissiveWindTime[3] = elapsedTime; rpc.camXZSunMat[0] = camPos.x; rpc.camXZSunMat[1] = camPos.z; rpc.camXZSunMat[2] = packedSunMotion; vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants3D), &rpc); vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); }
+    {        PushConstants3D rpc{}; Vec3 rpos{rx, ry, rz}; rpc.mvp = vp * Mat4::translateRotateScale(rpos, 0.0f, {0.022f, 1.45f, 0.022f}); rpc.worldPosYaw[0] = rpos.x; rpc.worldPosYaw[1] = rpos.y; rpc.worldPosYaw[2] = rpos.z; rpc.albedoRoughness[0] = 0.76f; rpc.albedoRoughness[1] = 0.86f; rpc.albedoRoughness[2] = 0.96f; rpc.albedoRoughness[3] = 0.15f; rpc.metallicEmissiveWindTime[1] = 0.65f; rpc.metallicEmissiveWindTime[3] = elapsedTime; rpc.camXZSunMat[0] = camPos.x; rpc.camXZSunMat[1] = camPos.z; rpc.camXZSunMat[2] = packedSunMotion; vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants3D), &rpc); vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u; }
 }
         // Grounded 3D Contact Shadow Pads under Lucia & nearby vehicles
 auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
@@ -2072,7 +2073,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(PushConstants3D), &spc);
-            vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
+            vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u;
         };
         if (game.player().activeVehicleIndex < 0) {
             drawShadowPad(game.player().position, game.player().yawRad, {0.72f, 0.02f, 0.72f});
@@ -2096,14 +2097,14 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             failedGlbAssets_.find(box.assetFile) != failedGlbAssets_.end()) continue;
         auto model = gltfModels_.find(box.assetFile);
         if (model == gltfModels_.end() ||
-            !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
+            box.assetFile == "road_hd.glb" && !isSphereVisible(frustum, box.position, camPos, length(box.scale) * 0.5f)) continue;
         const bool isBuildingPack = box.assetFile.rfind("building_pack_", 0) == 0 ||
                                     box.assetFile == "gas_station_4k.glb" ||
                                     box.assetFile == "forest_waterfall_house (1).glb";
         const float maxDist = box.assetFile == "road_hd.glb" ? 9000.0f : box.assetFile == "forest_waterfall_house (1).glb"
                                   ? 260.0f
                                   : (isBuildingPack ? 155.0f : 115.0f);
-        if (!box.mainCharacter && length(box.position - camPos) > maxDist) continue;
+        if (box.assetFile != "road_hd.glb" && !isBoxVisible(frustum, box.position, box.scale, box.yawRad, camPos, box.mainCharacter ? 9000.0f : maxDist, (box.windStrength > 0.0f || box.mainCharacter) ? 2.0f : 1.0f)) continue;
         if (box.assetFile == "ny_blvd_city.glb") {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
@@ -2135,7 +2136,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                     box.position.y,
                     box.position.z + dirZ * centerOffset
                 };
-                if (length(tilePos - camPos) > 240.0f) continue;
+                if (length(tilePos - camPos) > 240.0f) continue; if (!isBoxVisible(frustum, tilePos, {roadWid, std::max(0.5f, box.scale.y), tileLen}, roadYaw, camPos, 240.0f, 1.5f)) continue;
                 const Mat4 tileTransform = Mat4::translateRotateScale(tilePos, roadYaw, tileScale);
                 for (const GltfPrimitiveResource& primitive : model->second.primitives) {
                     VkDeviceSize modelOffset = 0;
@@ -2173,7 +2174,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                     vkCmdPushConstants(cmd, pipelineLayout_,
                                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                        0, sizeof(PushConstants3D), &pc);
-                    vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
+                    vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0); ++frameDrawCalls; frameTriangles += primitive.indexCount / 3u;
                 }
             }
             continue;
@@ -2225,7 +2226,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(PushConstants3D), &pc);
-            vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
+            vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0); ++frameDrawCalls; frameTriangles += primitive.indexCount / 3u;
         }
     }
     int trafficVehiclesDrawn = 0;
@@ -2241,7 +2242,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         const Vec3 modelCenter = vehicle.position + Vec3{0.0f, vDims.y * 0.5f, 0.0f};
         if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 12 || length(modelCenter - camPos) > 135.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
-                             length(vDims) * 0.5f)) continue;
+                             length(vDims) * 0.5f + 1.5f)) continue;
         if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
         const float uniScale = vDims.z / std::max(0.1f, model->second.targetDimensions.z);
         const Vec3 modelScale{uniScale, uniScale, uniScale};
@@ -2323,7 +2324,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             vkCmdPushConstants(cmd, pipelineLayout_,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(PushConstants3D), &pc);
-            vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0);
+            vkCmdDrawIndexed(cmd, primitive.indexCount, 1, 0, 0, 0); ++frameDrawCalls; frameTriangles += primitive.indexCount / 3u;
         }
     }
 
@@ -2355,9 +2356,9 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         vkCmdPushConstants(cmd, pipelineLayout_,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(PushConstants3D), &skyPc);
-        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0);
+        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u;
     }
-    vkCmdEndRenderPass(cmd);
+    vkCmdEndRenderPass(cmd); lastFrameDrawCalls_ = frameDrawCalls; lastFrameTriangles_ = frameTriangles;
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS ||
         vkResetFences(device_, 1, &frameFence) != VK_SUCCESS) {
         DV_LOGE("Failed to finish Vulkan frame command buffer");
