@@ -507,7 +507,7 @@ ambient += giBounce * albedo * (1.0 - metallic * 0.6);
   // Real-world atmospheric aerial perspective with Mie volumetric sun-scatter haze
   float sunScatter = pow(max(dot(-V, sunDir), 0.0001), 5.0);
   vec3 hazeBase = mix(mix(vec3(0.56, 0.72, 0.92), vec3(0.98, 0.62, 0.36), sunsetFactor), vec3(0.04, 0.06, 0.14), nightFactor); vec3 hazeColor = mix(hazeBase, sunTint * mix(0.85, 1.05, sunsetFactor), sunScatter * 0.65 * (1.0 - nightFactor * 0.65));
-  float fogFactor = clamp((dist - 170.0) / 420.0, 0.0, 0.48) * 0.42;
+  float fogFactor = smoothstep(180.0, 540.0, dist);
   hdrColor = mix(hdrColor, hazeColor, fogFactor);
 
     if (motionBlur > 0.02 && matType != 10 && matType != 12) { float edgeMask = smoothstep(10.0, 48.0, fragCamDist) * (1.0 - smoothstep(0.0, 12.0, abs(fragWorldPos.y - 1.5)) * 0.35); float speedBloom = motionBlur * clamp(edgeMask, 0.0, 1.0) * 0.18; vec3 streakTint = mix(vec3(0.95, 0.96, 1.0), vec3(1.0, 0.85, 0.65), sunsetFactor); hdrColor += (hdrColor * 0.65 + streakTint * 0.35) * speedBloom; } outColor = vec4(sqrt(max(acesFast(hdrColor), vec3(0.0001))), 1.0);
