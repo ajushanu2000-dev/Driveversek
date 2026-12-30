@@ -613,6 +613,112 @@ bool isBoxVisible(const CameraFrustum& frustum, const Vec3& position, const Vec3
 
 }  // namespace
 
+namespace {
+struct OccluderRect2D {
+    float minX, maxX, minZ, maxZ;
+    int cellX, cellZ;
+};
+
+bool segmentIntersectsRect2D(float x0, float z0, float x1, float z1, const OccluderRect2D& r) {
+    float tmin = 0.0f;
+    float tmax = 1.0f;
+    const float dx = x1 - x0;
+    const float dz = z1 - z0;
+    if (std::fabs(dx) < 1e-6f) {
+        if (x0 < r.minX || x0 > r.maxX) return false;
+    } else {
+        float t1 = (r.minX - x0) / dx;
+        float t2 = (r.maxX - x0) / dx;
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = std::max(tmin, t1);
+        tmax = std::min(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+    if (std::fabs(dz) < 1e-6f) {
+        if (z0 < r.minZ || z0 > r.maxZ) return false;
+    } else {
+        float t1 = (r.minZ - z0) / dz;
+        float t2 = (r.maxZ - z0) / dz;
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = std::max(tmin, t1);
+        tmax = std::min(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+    return tmax >= tmin && tmax >= 0.0f && tmin <= 1.0f;
+}
+} // namespace
+
+void VulkanRenderer::buildCityOcclusionPvs(const DriveVerseGame& game) {
+    for (auto& row : pvsVisibility_) row.fill(0ULL);
+    std::vector<OccluderRect2D> occluders;
+    occluders.reserve(256);
+    for (const StaticMesh& m : game.staticMeshes()) {
+        const bool isSolidBuilding =
+            (m.kind == MeshKind::Building || m.kind == MeshKind::Landmark ||
+             m.kind == MeshKind::StadiumWall || m.kind == MeshKind::Cathedral);
+        if (!isSolidBuilding) continue;
+        if (m.scale.y < 6.0f || m.scale.x < 4.0f || m.scale.z < 4.0f) continue;
+        const float hx = std::max(1.0f, m.scale.x * 0.5f - 0.75f);
+        const float hz = std::max(1.0f, m.scale.z * 0.5f - 0.75f);
+        const int cx = static_cast<int>(std::floor((m.position.x - kPvsOrigin) / kPvsCellSize));
+        const int cz = static_cast<int>(std::floor((m.position.z - kPvsOrigin) / kPvsCellSize));
+        occluders.push_back({m.position.x - hx, m.position.x + hx,
+                             m.position.z - hz, m.position.z + hz, cx, cz});
+    }
+    constexpr float kOffsets[3] = {0.15f, 0.50f, 0.85f};
+    for (int sz = 0; sz < kPvsGridDim; ++sz) {
+        for (int sx = 0; sx < kPvsGridDim; ++sx) {
+            const int sIdx = sz * kPvsGridDim + sx;
+            for (int tz = 0; tz < kPvsGridDim; ++tz) {
+                for (int tx = 0; tx < kPvsGridDim; ++tx) {
+                    const int tIdx = tz * kPvsGridDim + tx;
+                    bool visible = (std::abs(tx - sx) <= 1 && std::abs(tz - sz) <= 1);
+                    if (!visible) {
+                        for (int si = 0; si < 9 && !visible; ++si) {
+                            const float x0 = kPvsOrigin + (static_cast<float>(sx) + kOffsets[si % 3]) * kPvsCellSize;
+                            const float z0 = kPvsOrigin + (static_cast<float>(sz) + kOffsets[si / 3]) * kPvsCellSize;
+                            for (int ti = 0; ti < 9 && !visible; ++ti) {
+                                const float x1 = kPvsOrigin + (static_cast<float>(tx) + kOffsets[ti % 3]) * kPvsCellSize;
+                                const float z1 = kPvsOrigin + (static_cast<float>(tz) + kOffsets[ti / 3]) * kPvsCellSize;
+                                bool blocked = false;
+                                for (const OccluderRect2D& occ : occluders) {
+                                    if ((occ.cellX == sx && occ.cellZ == sz) ||
+                                        (occ.cellX == tx && occ.cellZ == tz)) continue;
+                                    if (segmentIntersectsRect2D(x0, z0, x1, z1, occ)) {
+                                        blocked = true;
+                                        break;
+                                    }
+                                }
+                                if (!blocked) visible = true;
+                            }
+                        }
+                    }
+                    if (visible) {
+                        pvsVisibility_[sIdx][tIdx >> 6] |= (1ULL << (tIdx & 63));
+                    }
+                }
+            }
+        }
+    }
+    pvsBuilt_ = true;
+}
+
+bool VulkanRenderer::isPositionOccluded(const Vec3& camPos, const Vec3& targetPos) const {
+    if (!occlusionCullingEnabled_ || !pvsBuilt_) return false;
+    const int sx = static_cast<int>(std::floor((camPos.x - kPvsOrigin) / kPvsCellSize));
+    const int sz = static_cast<int>(std::floor((camPos.z - kPvsOrigin) / kPvsCellSize));
+    const int tx = static_cast<int>(std::floor((targetPos.x - kPvsOrigin) / kPvsCellSize));
+    const int tz = static_cast<int>(std::floor((targetPos.z - kPvsOrigin) / kPvsCellSize));
+    if (sx < 0 || sx >= kPvsGridDim || sz < 0 || sz >= kPvsGridDim ||
+        tx < 0 || tx >= kPvsGridDim || tz < 0 || tz >= kPvsGridDim) {
+        return false;
+    }
+    if (std::abs(tx - sx) <= 1 && std::abs(tz - sz) <= 1) return false;
+    const int sIdx = sz * kPvsGridDim + sx;
+    const int tIdx = tz * kPvsGridDim + tx;
+    return ((pvsVisibility_[sIdx][tIdx >> 6] >> (tIdx & 63)) & 1ULL) == 0ULL;
+}
+
 uint32_t VulkanRenderer::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags props) const {
     VkPhysicalDeviceMemoryProperties memProps{};
     vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memProps);
@@ -2047,6 +2153,8 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     game.computeCameraMatrices(aspect, view, proj, camPos);
     Mat4 vp = proj * view;
     const CameraFrustum frustum = extractCameraFrustum(vp);
+    if (!pvsBuilt_) buildCityOcclusionPvs(game);
+    uint32_t frameOccludedCount = 0;
     VkDescriptorSet lastBoundSet = VK_NULL_HANDLE; (void)lastBoundSet;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                             0, 1, &fallbackTextureSet_, 0, nullptr);
@@ -2062,6 +2170,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         const float boxRadius = length(box.scale) * 0.5f;
         if (boxRadius < 4.5f && length(box.position - camPos) > 65.0f) continue;
         if (!isBoxVisible(frustum, box.position, box.scale, box.yawRad, camPos, 320.0f, box.windStrength > 0.0f ? 1.8f : 0.75f)) continue;
+        if (!box.mainCharacter && box.scale.x < 60.0f && box.scale.z < 60.0f && length(box.position - camPos) > 55.0f && isPositionOccluded(camPos, box.position)) { ++frameOccludedCount; continue; }
         PushConstants3D pc{};
         Mat4 model = Mat4::translateRotateScale(box.position, box.yawRad, box.scale);
         pc.mvp = vp * model;
@@ -2124,6 +2233,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
             if (!vehicle.isPlayerControlled && length(vehicle.position - camPos) > 75.0f) continue;
             const VehicleSpec& spec = game.vehicleCatalog()[static_cast<size_t>(vehicle.specIndex)];
             if (!isSphereVisible(frustum, vehicle.position, camPos, length(spec.dimensions) * 0.5f)) continue;
+            if (!vehicle.isPlayerControlled && length(vehicle.position - camPos) > 55.0f && isPositionOccluded(camPos, vehicle.position)) { ++frameOccludedCount; continue; }
             drawShadowPad(vehicle.position, vehicle.yawRad, {spec.dimensions.x * 0.92f, 0.02f, spec.dimensions.z * 0.92f});
         }
     VkBuffer lastVb = VK_NULL_HANDLE;
@@ -2146,6 +2256,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                                   ? 260.0f
                                   : (isBuildingPack ? 155.0f : 115.0f);
         if (box.assetFile != "road_hd.glb" && !isBoxVisible(frustum, box.position, box.scale, box.yawRad, camPos, box.mainCharacter ? 9000.0f : maxDist, (box.windStrength > 0.0f || box.mainCharacter) ? 2.0f : 1.0f)) continue;
+        if (box.assetFile != "road_hd.glb" && !box.mainCharacter && length(box.position - camPos) > 55.0f && isPositionOccluded(camPos, box.position)) { ++frameOccludedCount; continue; }
         if (box.assetFile == "ny_blvd_city.glb") {
             if (nyBlvdDrawn >= 2) continue;
             ++nyBlvdDrawn;
@@ -2178,6 +2289,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                     box.position.z + dirZ * centerOffset
                 };
                 if (length(tilePos - camPos) > 240.0f) continue; if (!isBoxVisible(frustum, tilePos, {roadWid, std::max(0.5f, box.scale.y), tileLen}, roadYaw, camPos, 240.0f, 1.5f)) continue;
+                if (length(tilePos - camPos) > 55.0f && isPositionOccluded(camPos, tilePos)) { ++frameOccludedCount; continue; }
                 const Mat4 tileTransform = Mat4::translateRotateScale(tilePos, roadYaw, tileScale);
                 for (const GltfPrimitiveResource& primitive : model->second.primitives) {
                     VkDeviceSize modelOffset = 0;
@@ -2284,6 +2396,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
         if (!vehicle.isPlayerControlled && (trafficVehiclesDrawn >= 12 || length(modelCenter - camPos) > 135.0f)) continue;
         if (!isSphereVisible(frustum, modelCenter, camPos,
                              length(vDims) * 0.5f + 1.5f)) continue;
+        if (!vehicle.isPlayerControlled && length(modelCenter - camPos) > 55.0f && isPositionOccluded(camPos, modelCenter)) { ++frameOccludedCount; continue; }
         if (!vehicle.isPlayerControlled) ++trafficVehiclesDrawn;
         const float uniScale = vDims.z / std::max(0.1f, model->second.targetDimensions.z);
         const Vec3 modelScale{uniScale, uniScale, uniScale};
@@ -2399,7 +2512,7 @@ auto drawShadowPad = [&](const Vec3& pos, float yaw, const Vec3& size) {
                            0, sizeof(PushConstants3D), &skyPc);
         vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u;
     }
-    vkCmdEndRenderPass(cmd); lastFrameDrawCalls_ = frameDrawCalls; lastFrameTriangles_ = frameTriangles;
+    vkCmdEndRenderPass(cmd); lastFrameDrawCalls_ = frameDrawCalls; lastFrameTriangles_ = frameTriangles; lastFrameOccludedCount_ = frameOccludedCount;
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS ||
         vkResetFences(device_, 1, &frameFence) != VK_SUCCESS) {
         DV_LOGE("Failed to finish Vulkan frame command buffer");
