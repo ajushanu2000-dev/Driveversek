@@ -398,6 +398,16 @@ void publishHudState(const EngineAppState& state) {
 
 int32_t handleInputEvent(android_app* app, AInputEvent* event) {
     auto* state = static_cast<EngineAppState*>(app->userData);
+    if (!state) return 0;
+    if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY) {
+        if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN &&
+            AKeyEvent_getRepeatCount(event) == 0 &&
+            AKeyEvent_getKeyCode(event) == AKEYCODE_O) {
+            state->renderer.toggleOcclusionCulling();
+            return 1;
+        }
+        return 0;
+    }
     if (!state || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) {
         return 0;
     }
@@ -442,6 +452,9 @@ int32_t handleInputEvent(android_app* app, AInputEvent* event) {
         const float ny = y / static_cast<float>(std::max(1, state->screenH));
         if (state->phoneUi.open) {
             handlePhoneTap(*state, nx, ny);
+            return 1;
+        } else if (nx < 0.28f && ny < 0.12f) {
+            state->renderer.toggleOcclusionCulling();
             return 1;
         } else if (state->game.player().activeVehicleIndex >= 0 &&
                    nx < 0.31f && ny > 0.60f) {
