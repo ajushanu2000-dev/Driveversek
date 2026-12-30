@@ -149,6 +149,9 @@ private:
     VkBuffer cubeVertexBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory cubeVertexMemory_ = VK_NULL_HANDLE;
     uint32_t cubeVertexCount_ = 0;
+    VkBuffer gableVertexBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory gableVertexMemory_ = VK_NULL_HANDLE;
+    uint32_t gableVertexCount_ = 0;
     VkBuffer hudVertexBuffer_ = VK_NULL_HANDLE;
     VkDeviceMemory hudVertexMemory_ = VK_NULL_HANDLE;
     VkDeviceSize hudVertexBufferSize_ = 0;
