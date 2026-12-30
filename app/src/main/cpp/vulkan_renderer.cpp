@@ -70,6 +70,38 @@ const Vertex3D kUnitCubeVertices[36] = {
     {{-0.5f,-0.5f,-0.5f},{0,-1,0}}, {{ 0.5f,-0.5f, 0.5f},{0,-1,0}}, {{-0.5f,-0.5f, 0.5f},{0,-1,0}},
 };
 
+const Vertex3D kUnitGableVertices[24] = {
+    // East gable triangle (+X)
+    {{ 0.5f, -0.5f, -0.5f}, { 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+    {{ 0.5f,  0.5f,  0.0f}, { 1.0f, 0.0f, 0.0f}, {0.5f, 1.0f}},
+    // West gable triangle (-X)
+    {{-0.5f, -0.5f,  0.5f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+    {{-0.5f,  0.5f,  0.0f}, {-1.0f, 0.0f, 0.0f}, {0.5f, 1.0f}},
+    // South roof slope (+Z)
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f, 0.4472f,  0.8944f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, 0.4472f,  0.8944f}, {1.0f, 0.0f}},
+    {{ 0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f,  0.8944f}, {1.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f, 0.4472f,  0.8944f}, {0.0f, 0.0f}},
+    {{ 0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f,  0.8944f}, {1.0f, 1.0f}},
+    {{-0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f,  0.8944f}, {0.0f, 1.0f}},
+    // North roof slope (-Z)
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, 0.4472f, -0.8944f}, {0.0f, 0.0f}},
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f, 0.4472f, -0.8944f}, {1.0f, 0.0f}},
+    {{-0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f, -0.8944f}, {1.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, 0.4472f, -0.8944f}, {0.0f, 0.0f}},
+    {{-0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f, -0.8944f}, {1.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.0f}, { 0.0f, 0.4472f, -0.8944f}, {0.0f, 1.0f}},
+    // Bottom cap (-Y)
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f, 0.0f}, {1.0f, 0.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f, 0.0f}, {0.0f, 1.0f}},
+};
+
 struct RawGltfPrimitive {
     std::vector<Vertex3D> vertices;
     std::vector<uint32_t> indices;
@@ -869,8 +901,13 @@ bool VulkanRenderer::createDepthResources(size_t imageIndex) {
 bool VulkanRenderer::createCubeVertexBuffer() {
     cubeVertexCount_ = 36;
     VkDeviceSize size = sizeof(kUnitCubeVertices);
-    return createDeviceBuffer(kUnitCubeVertices, size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    const bool ok = createDeviceBuffer(kUnitCubeVertices, size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                               cubeVertexBuffer_, cubeVertexMemory_);
+    if (!ok) return false;
+    gableVertexCount_ = 24;
+    VkDeviceSize gableSize = sizeof(kUnitGableVertices);
+    return createDeviceBuffer(kUnitGableVertices, gableSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                              gableVertexBuffer_, gableVertexMemory_);
 }
 
 bool VulkanRenderer::createHudVertexBuffer() {
@@ -2013,7 +2050,7 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
     VkDescriptorSet lastBoundSet = VK_NULL_HANDLE; (void)lastBoundSet;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_,
                             0, 1, &fallbackTextureSet_, 0, nullptr);
-
+    bool usingGableVb = false;
     { VkDescriptorSet targetSet = worldDetailTextureSet_ != VK_NULL_HANDLE ? worldDetailTextureSet_ : fallbackTextureSet_; if (targetSet != lastBoundSet) { vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0, 1, &targetSet, 0, nullptr); lastBoundSet = targetSet; } } for (const auto& box : frameInstances_) {
         if (box.vehicleProxy) continue;
         if (!box.assetFile.empty()) {
@@ -2048,7 +2085,11 @@ void VulkanRenderer::renderFrame(const DriveVerseGame& game, float elapsedTime,
         vkCmdPushConstants(cmd, pipelineLayout_,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(PushConstants3D), &pc);
-        vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u;
+        if (box.isGablePrism && gableVertexBuffer_ != VK_NULL_HANDLE) { if (!usingGableVb) { VkDeviceSize gableOff = 0; vkCmdBindVertexBuffers(cmd, 0, 1, &gableVertexBuffer_, &gableOff); usingGableVb = true; } vkCmdDraw(cmd, gableVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += gableVertexCount_ / 3u; } else { if (usingGableVb) { VkDeviceSize cubeOff = 0; vkCmdBindVertexBuffers(cmd, 0, 1, &cubeVertexBuffer_, &cubeOff); usingGableVb = false; } vkCmdDraw(cmd, cubeVertexCount_, 1, 0, 0); ++frameDrawCalls; frameTriangles += cubeVertexCount_ / 3u; }
+    }
+    if (usingGableVb) {
+        VkDeviceSize cubeOff = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &cubeVertexBuffer_, &cubeOff);
     }
     // Lightweight 3D falling rain streak pass (96 camera-centered parallax streaks)
 for (int ri = 0; ri < 0; ++ri) {
@@ -2406,6 +2447,14 @@ void VulkanRenderer::shutdown() {
     vkDestroyCommandPool(device_, commandPool_, nullptr);
     vkDestroyBuffer(device_, cubeVertexBuffer_, nullptr);
     vkFreeMemory(device_, cubeVertexMemory_, nullptr);
+    if (gableVertexBuffer_ != VK_NULL_HANDLE) {
+        vkDestroyBuffer(device_, gableVertexBuffer_, nullptr);
+        gableVertexBuffer_ = VK_NULL_HANDLE;
+    }
+    if (gableVertexMemory_ != VK_NULL_HANDLE) {
+        vkFreeMemory(device_, gableVertexMemory_, nullptr);
+        gableVertexMemory_ = VK_NULL_HANDLE;
+    }
     vkDestroyBuffer(device_, hudVertexBuffer_, nullptr);
     vkFreeMemory(device_, hudVertexMemory_, nullptr);
     vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
