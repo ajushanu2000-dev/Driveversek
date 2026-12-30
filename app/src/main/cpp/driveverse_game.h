@@ -180,6 +180,7 @@ struct StaticMesh {
     float windStrength = 0.0f;
     std::string assetFile;
     bool assetModelInstance = false;
+    bool isGablePrism = false;
     float integrity = 100.0f;
     bool collapsing = false;
     float collapseProgress = 0.0f;
@@ -248,6 +249,7 @@ struct RenderBoxInstance {
     bool assetModelInstance = false;
     bool mainCharacter = false;
     bool vehicleProxy = false;
+    bool isGablePrism = false;
 };
 
 // ============================================================================
