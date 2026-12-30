@@ -66,12 +66,26 @@ public:
     bool isInitialized() const { return initialized_; }
     uint32_t lastFrameDrawCalls() const { return lastFrameDrawCalls_; }
     uint32_t lastFrameTriangles() const { return lastFrameTriangles_; }
+    void setOcclusionCullingEnabled(bool enabled) { occlusionCullingEnabled_ = enabled; }
+    void toggleOcclusionCulling() { occlusionCullingEnabled_ = !occlusionCullingEnabled_; }
+    bool isOcclusionCullingEnabled() const { return occlusionCullingEnabled_; }
+    uint32_t lastFrameOccludedCount() const { return lastFrameOccludedCount_; }
 
 private:
     bool initialized_ = false;
     std::vector<RenderBoxInstance> frameInstances_;
     uint32_t lastFrameDrawCalls_ = 0;
     uint32_t lastFrameTriangles_ = 0;
+    static constexpr int kPvsGridDim = 15;
+    static constexpr int kPvsCellCount = kPvsGridDim * kPvsGridDim;
+    static constexpr float kPvsCellSize = 80.0f;
+    static constexpr float kPvsOrigin = -600.0f;
+    bool occlusionCullingEnabled_ = true;
+    bool pvsBuilt_ = false;
+    uint32_t lastFrameOccludedCount_ = 0;
+    std::array<std::array<uint64_t, 4>, kPvsCellCount> pvsVisibility_{};
+    void buildCityOcclusionPvs(const DriveVerseGame& game);
+    bool isPositionOccluded(const Vec3& camPos, const Vec3& targetPos) const;
 
 #ifdef __ANDROID__
     struct GltfTextureResource {
